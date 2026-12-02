@@ -1,33 +1,33 @@
 <a name="top"></a>
 
-![Didgeridoo · задачи командного пространства](docs/brand/cover.png)
+![Пространство «Мастерская» во фронтенде Didgeridoo с маскотом Диди](docs/brand/cover.png)
 
 # Didgeridoo Backend
 
 Сервер для команд, которые ведут задачи в отдельных рабочих пространствах. У задачи есть статус, исполнитель и история изменений. По ним можно узнать, кто сейчас отвечает за работу и когда она перешла на следующий этап. Проект в разработке.
 
-[![Java 25](https://img.shields.io/badge/Java_25-315B48?style=flat-square&logo=openjdk&logoColor=white)](pom.xml)
-[![Spring Boot](https://img.shields.io/badge/Spring_Boot-315B48?style=flat-square&logo=springboot&logoColor=white)](pom.xml)
-[![Web MVC](https://img.shields.io/badge/Web_MVC-315B48?style=flat-square&logo=spring&logoColor=white)](src/main/java/io/github/vijteam/didgeridoo/tasks/internal/controller/TaskReadingController.java)
-[![Spring Modulith](https://img.shields.io/badge/Spring_Modulith-315B48?style=flat-square&logo=spring&logoColor=white)](src/test/java/io/github/vijteam/didgeridoo/ModularityTest.java)
-[![Spring Security](https://img.shields.io/badge/Spring_Security-315B48?style=flat-square&logo=springsecurity&logoColor=white)](src/main/java/io/github/vijteam/didgeridoo/workflows/internal/controller/SpaceSessionSecurity.java)
+[![Java 25](docs/badges/java-25.svg)](pom.xml)
+[![Spring Boot](docs/badges/spring-boot.svg)](pom.xml)
+[![Web MVC](docs/badges/web-mvc.svg)](src/main/java/io/github/vijteam/didgeridoo/tasks/internal/controller/TaskReadingController.java)
+[![Spring Modulith](docs/badges/spring-modulith.svg)](src/test/java/io/github/vijteam/didgeridoo/ModularityTest.java)
+[![Spring Security](docs/badges/spring-security.svg)](src/main/java/io/github/vijteam/didgeridoo/workflows/internal/controller/SpaceSessionSecurity.java)
 
-[![PostgreSQL 17](https://img.shields.io/badge/PostgreSQL_17-315B48?style=flat-square&logo=postgresql&logoColor=white)](compose.yaml)
-[![Spring Data JPA](https://img.shields.io/badge/Spring_Data_JPA-315B48?style=flat-square&logo=spring&logoColor=white)](src/main/java/io/github/vijteam/didgeridoo/tasks/internal/repository/TaskRepository.java)
-[![Flyway](https://img.shields.io/badge/Flyway-315B48?style=flat-square&logo=flyway&logoColor=white)](src/main/resources/db/migration)
-[![JDBC](https://img.shields.io/badge/JDBC-315B48?style=flat-square)](src/main/java/io/github/vijteam/didgeridoo/workflows/internal/repository/JdbcSpaceCreationRequests.java)
-[![Транзакции](https://img.shields.io/badge/%D0%A2%D1%80%D0%B0%D0%BD%D0%B7%D0%B0%D0%BA%D1%86%D0%B8%D0%B8-315B48?style=flat-square)](src/main/java/io/github/vijteam/didgeridoo/workflows/internal/service/SpaceCreationWorkflow.java)
+[![PostgreSQL 17](docs/badges/postgresql-17.svg)](compose.yaml)
+[![Spring Data JPA](docs/badges/spring-data-jpa.svg)](src/main/java/io/github/vijteam/didgeridoo/tasks/internal/repository/TaskRepository.java)
+[![Flyway](docs/badges/flyway.svg)](src/main/resources/db/migration)
+[![JDBC](docs/badges/jdbc.svg)](src/main/java/io/github/vijteam/didgeridoo/workflows/internal/repository/JdbcSpaceCreationRequests.java)
+[![Транзакции](docs/badges/transactions.svg)](src/main/java/io/github/vijteam/didgeridoo/workflows/internal/service/SpaceCreationWorkflow.java)
 
-[![REST API](https://img.shields.io/badge/REST_API-315B48?style=flat-square)](#api)
-[![CSRF](https://img.shields.io/badge/CSRF-315B48?style=flat-square)](src/main/java/io/github/vijteam/didgeridoo/workflows/internal/controller/SpaceSessionSecurity.java)
-[![JSON](https://img.shields.io/badge/JSON-315B48?style=flat-square&logo=json&logoColor=white)](src/test/java/io/github/vijteam/didgeridoo/tasks/internal/controller/TaskRequestParserTest.java)
-[![История задач](https://img.shields.io/badge/%D0%98%D1%81%D1%82%D0%BE%D1%80%D0%B8%D1%8F_%D0%B7%D0%B0%D0%B4%D0%B0%D1%87-315B48?style=flat-square)](src/main/java/io/github/vijteam/didgeridoo/tasks/internal/service/TaskHistoryService.java)
-[![Теги задач](https://img.shields.io/badge/%D0%A2%D0%B5%D0%B3%D0%B8_%D0%B7%D0%B0%D0%B4%D0%B0%D1%87-315B48?style=flat-square)](src/test/java/io/github/vijteam/didgeridoo/tasks/internal/service/TaskTagTest.java)
+[![REST API](docs/badges/rest-api.svg)](#api)
+[![CSRF](docs/badges/csrf.svg)](src/main/java/io/github/vijteam/didgeridoo/workflows/internal/controller/SpaceSessionSecurity.java)
+[![JSON](docs/badges/json.svg)](src/test/java/io/github/vijteam/didgeridoo/tasks/internal/controller/TaskRequestParserTest.java)
+[![История задач](docs/badges/task-history.svg)](src/main/java/io/github/vijteam/didgeridoo/tasks/internal/service/TaskHistoryService.java)
+[![Теги задач](docs/badges/task-tags.svg)](src/test/java/io/github/vijteam/didgeridoo/tasks/internal/service/TaskTagTest.java)
 
-[![Docker Compose](https://img.shields.io/badge/Docker_Compose-315B48?style=flat-square&logo=docker&logoColor=white)](compose.yaml)
-[![Maven Wrapper](https://img.shields.io/badge/Maven_Wrapper-315B48?style=flat-square&logo=apachemaven&logoColor=white)](mvnw)
-[![Spotless](https://img.shields.io/badge/Spotless-315B48?style=flat-square)](pom.xml)
-[![Testcontainers](https://img.shields.io/badge/Testcontainers-315B48?style=flat-square&logo=testcontainers&logoColor=white)](src/test/java/io/github/vijteam/didgeridoo/tasks/internal/controller/TaskReadingHttpPersistenceTest.java)
+[![Docker Compose](docs/badges/docker-compose.svg)](compose.yaml)
+[![Maven Wrapper](docs/badges/maven-wrapper.svg)](mvnw)
+[![Spotless](docs/badges/spotless.svg)](pom.xml)
+[![Testcontainers](docs/badges/testcontainers.svg)](src/test/java/io/github/vijteam/didgeridoo/tasks/internal/controller/TaskReadingHttpPersistenceTest.java)
 [![Build and Test · develop](https://github.com/vijteam/didgeridoo-backend/actions/workflows/ci.yml/badge.svg?branch=develop)](https://github.com/vijteam/didgeridoo-backend/actions/workflows/ci.yml?query=branch%3Adevelop)
 
 [Быстрый запуск](#quickstart) · [Пример API](#api) · [Польза для команды](#value) · [Ограничения](#limits) · [Архитектура](#architecture) · [Разработка](docs/development.md)
