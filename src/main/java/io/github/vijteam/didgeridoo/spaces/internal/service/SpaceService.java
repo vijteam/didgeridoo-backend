@@ -61,6 +61,9 @@ public class SpaceService implements SpaceCreation, SpaceQueries, SpaceRenaming 
     @Transactional
     public SpaceSummary rename(UUID actorId, UUID spaceId, SpaceName name) {
         requireActor(actorId);
+        if (!memberships.existsByIdSpaceIdAndIdUserId(spaceId, actorId)) {
+            throw new SpaceNotFoundException();
+        }
         spaces.lockById(spaceId).orElseThrow(SpaceNotFoundException::new);
         access.requireOwner(spaceId, actorId);
 

@@ -21,5 +21,7 @@ public interface SpaceMembershipRepository
             findFirstByIdSpaceIdAndRoleAndIdUserIdNotOrderByJoinedAtAscIdUserIdAsc(
                     UUID spaceId, SpaceRole role, UUID userId);
 
+    boolean existsByIdSpaceIdAndIdUserId(UUID spaceId, UUID userId);
+
     long countByIdSpaceIdAndRole(UUID spaceId, SpaceRole role);
 }
