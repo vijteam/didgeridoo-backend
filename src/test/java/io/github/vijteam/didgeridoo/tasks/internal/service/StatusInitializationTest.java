@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.github.vijteam.didgeridoo.TestcontainersConfiguration;
 import io.github.vijteam.didgeridoo.shared.ApplicationException;
+import io.github.vijteam.didgeridoo.tasks.TaskSpaceFixtures;
 import io.github.vijteam.didgeridoo.tasks.api.StatusInitializer;
 import io.github.vijteam.didgeridoo.tasks.internal.model.StatusKind;
 import io.github.vijteam.didgeridoo.tasks.internal.repository.TaskStatusRepository;
@@ -15,6 +16,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import java.util.UUID;
@@ -22,6 +24,7 @@ import java.util.UUID;
 @SpringBootTest
 @Import(TestcontainersConfiguration.class)
 class StatusInitializationTest {
+    @Autowired private JdbcTemplate jdbc;
     @Autowired private StatusInitializer initializer;
     @Autowired private org.springframework.context.ApplicationContext context;
     @Autowired private TaskStatusRepository statuses;
@@ -30,6 +33,7 @@ class StatusInitializationTest {
     @Test
     void createsTwoOrderedStatuses() {
         UUID spaceId = UUID.randomUUID();
+        TaskSpaceFixtures.create(jdbc, spaceId);
         initializer.initialize(spaceId);
         var result = statuses.findAllBySpaceIdOrderByPositionAsc(spaceId);
         assertEquals(2, result.size());
@@ -42,6 +46,7 @@ class StatusInitializationTest {
     @Test
     void repeatedInitializationFailsWithoutChangingExistingStatuses() {
         UUID spaceId = UUID.randomUUID();
+        TaskSpaceFixtures.create(jdbc, spaceId);
         initializer.initialize(spaceId);
         var before =
                 statuses.findAllBySpaceIdOrderByPositionAsc(spaceId).stream()
@@ -58,6 +63,7 @@ class StatusInitializationTest {
     @Test
     void joinsAndRollsBackWithCallingWorkflow() {
         UUID spaceId = UUID.randomUUID();
+        TaskSpaceFixtures.create(jdbc, spaceId);
         assertThrows(
                 IllegalStateException.class,
                 () ->
