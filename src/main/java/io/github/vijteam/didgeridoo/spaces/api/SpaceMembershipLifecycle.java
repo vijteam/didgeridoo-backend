@@ -8,6 +8,9 @@ import java.util.UUID;
 public interface SpaceMembershipLifecycle {
     void lockSpace(UUID spaceId);
 
+    /** Checks membership before locking. The caller must check the current role under the lock. */
+    void lockSpaceForMember(UUID spaceId, UUID actorId);
+
     /** Returns memberships in a consistent order for locking multiple spaces. */
     List<UUID> spacesForUser(UUID userId);
 

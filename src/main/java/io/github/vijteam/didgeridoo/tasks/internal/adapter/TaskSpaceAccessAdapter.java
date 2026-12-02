@@ -2,6 +2,8 @@ package io.github.vijteam.didgeridoo.tasks.internal.adapter;
 
 import io.github.vijteam.didgeridoo.spaces.api.SpaceAccess;
 import io.github.vijteam.didgeridoo.spaces.api.SpaceMembershipLifecycle;
+import io.github.vijteam.didgeridoo.spaces.api.SpaceNotFoundException;
+import io.github.vijteam.didgeridoo.tasks.internal.error.TaskAccessException;
 import io.github.vijteam.didgeridoo.tasks.internal.service.TaskSpaceAccess;
 
 import org.springframework.stereotype.Component;
@@ -21,8 +23,13 @@ public class TaskSpaceAccessAdapter implements TaskSpaceAccess {
     }
 
     @Override
-    public void lockSpace(UUID spaceId) {
-        membership.lockSpace(spaceId);
+    public void lockSpaceForMember(UUID spaceId, UUID actorId) {
+        try {
+            membership.lockSpaceForMember(spaceId, actorId);
+        } catch (SpaceNotFoundException ex) {
+            throw new TaskAccessException(
+                    TaskAccessException.Reason.NOT_MEMBER, "Space membership is required");
+        }
     }
 
     @Override

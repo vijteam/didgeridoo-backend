@@ -72,6 +72,15 @@ public class SpaceMemberDirectory implements SpaceMembers, SpaceMembershipLifecy
     }
 
     @Override
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void lockSpaceForMember(UUID spaceId, UUID actorId) {
+        if (!memberships.existsByIdSpaceIdAndIdUserId(spaceId, actorId)) {
+            throw new SpaceNotFoundException();
+        }
+        lockSpace(spaceId);
+    }
+
+    @Override
     @Transactional(readOnly = true)
     public List<UUID> spacesForUser(UUID userId) {
         return memberships.findSpaceIdsByUserId(userId);

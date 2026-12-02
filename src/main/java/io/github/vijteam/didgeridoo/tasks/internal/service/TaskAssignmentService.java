@@ -100,7 +100,7 @@ public class TaskAssignmentService {
             throw new TaskValidationException("Identifiers are required");
         }
         TaskSpaceAccess membership = membership();
-        membership.lockSpace(spaceId);
+        membership.lockSpaceForMember(spaceId, actorId);
         statuses.lockInitialForRead(spaceId);
         TaskSpaceAccess.Role role = membership.roleOf(spaceId, actorId);
         if (role == null) {

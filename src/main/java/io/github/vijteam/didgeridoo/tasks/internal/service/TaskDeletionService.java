@@ -41,7 +41,7 @@ public class TaskDeletionService {
                     TaskDependencyException.Reason.SPACES_UNAVAILABLE,
                     "Spaces access adapter is not configured");
         }
-        membership.lockSpace(spaceId);
+        membership.lockSpaceForMember(spaceId, actorId);
         statuses.lockInitialForRead(spaceId);
         TaskSpaceAccess.Role role = membership.roleOf(spaceId, actorId);
         if (role == null) {

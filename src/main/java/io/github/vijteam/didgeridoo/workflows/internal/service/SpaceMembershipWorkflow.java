@@ -59,7 +59,7 @@ public class SpaceMembershipWorkflow implements AccountDeletionWorkflow {
     @Transactional
     public SpaceMemberSummary updateRole(
             UUID actor, UUID spaceId, UUID userId, SpaceRole role, Long affectedCount) {
-        members.lockSpace(spaceId);
+        members.lockSpaceForMember(spaceId, actor);
         access.requireOwner(spaceId, actor);
         SpaceRole current = role(spaceId, userId);
         if (current == SpaceRole.OWNER && role != SpaceRole.OWNER && lastOwner(spaceId)) {
@@ -82,7 +82,7 @@ public class SpaceMembershipWorkflow implements AccountDeletionWorkflow {
 
     @Transactional
     public void deleteSpace(UUID actor, UUID spaceId) {
-        members.lockSpace(spaceId);
+        members.lockSpaceForMember(spaceId, actor);
         access.requireOwner(spaceId, actor);
         deleteSpaceData(spaceId);
     }
@@ -145,7 +145,7 @@ public class SpaceMembershipWorkflow implements AccountDeletionWorkflow {
 
     @Transactional
     public void exclude(UUID actor, UUID spaceId, UUID userId) {
-        members.lockSpace(spaceId);
+        members.lockSpaceForMember(spaceId, actor);
         access.requireOwner(spaceId, actor);
         role(spaceId, userId);
         if (actor.equals(userId)) {
@@ -178,7 +178,7 @@ public class SpaceMembershipWorkflow implements AccountDeletionWorkflow {
             return stored.result();
         }
 
-        members.lockSpace(spaceId);
+        members.lockSpaceForMember(spaceId, actor);
         Departure result = leave(actor, spaceId, successor, deleteSpace, allowAutomaticDeletion);
         departures.save(actor, requestId, successor, deleteSpace, allowAutomaticDeletion, result);
         return result;

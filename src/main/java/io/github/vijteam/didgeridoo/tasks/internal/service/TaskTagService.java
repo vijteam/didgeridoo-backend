@@ -114,7 +114,7 @@ public class TaskTagService {
         if (spaceId == null || taskId == null || tagIds == null) {
             throw new TaskValidationException("spaceId, taskId and tagIds are required");
         }
-        membership.lockSpace(spaceId);
+        membership.lockSpaceForMember(spaceId, actorId);
         statuses.lockInitialForRead(spaceId);
         var role = membership.requireMember(spaceId, actorId);
         if (role == TaskSpaceAccess.Role.GUEST) {
@@ -164,7 +164,7 @@ public class TaskTagService {
         if (spaceId == null || actorId == null) {
             throw new TaskValidationException("spaceId and actorId are required");
         }
-        membership.lockSpace(spaceId);
+        membership.lockSpaceForMember(spaceId, actorId);
         var initial = statuses.lockInitialForWrite(spaceId);
         membership.requireOwner(spaceId, actorId);
         if (initial.isEmpty()) {

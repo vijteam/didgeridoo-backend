@@ -140,7 +140,7 @@ public class TaskStatusManagementService {
         if (spaceId == null || actorId == null) {
             throw new TaskValidationException("spaceId and actorId are required");
         }
-        membership.lockSpace(spaceId);
+        membership.lockSpaceForMember(spaceId, actorId);
         var initial = statuses.lockInitialForWrite(spaceId);
         membership.requireOwner(spaceId, actorId);
         return initial.orElseThrow(

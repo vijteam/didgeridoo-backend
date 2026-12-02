@@ -29,8 +29,8 @@ class TaskMembership {
         return role;
     }
 
-    void lockSpace(UUID spaceId) {
-        access().lockSpace(spaceId);
+    void lockSpaceForMember(UUID spaceId, UUID actorId) {
+        access().lockSpaceForMember(spaceId, actorId);
     }
 
     private TaskSpaceAccess access() {

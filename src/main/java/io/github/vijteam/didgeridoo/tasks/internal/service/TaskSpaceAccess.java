@@ -9,7 +9,7 @@ public interface TaskSpaceAccess {
     Role roleOf(UUID spaceId, UUID userId);
 
     /** Serializes task writes with membership changes in the current transaction. */
-    void lockSpace(UUID spaceId);
+    void lockSpaceForMember(UUID spaceId, UUID actorId);
 
     List<UUID> spacesForUser(UUID userId);
 
