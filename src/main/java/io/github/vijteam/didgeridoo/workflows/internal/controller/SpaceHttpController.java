@@ -4,6 +4,7 @@ import io.github.vijteam.didgeridoo.shared.ApiErrorCode;
 import io.github.vijteam.didgeridoo.shared.web.ApiError;
 import io.github.vijteam.didgeridoo.spaces.api.SpaceActorResolver;
 import io.github.vijteam.didgeridoo.spaces.api.SpaceQueries;
+import io.github.vijteam.didgeridoo.spaces.api.SpaceRenaming;
 import io.github.vijteam.didgeridoo.spaces.api.SpaceSummary;
 import io.github.vijteam.didgeridoo.workflows.internal.service.SpaceCreationWorkflow;
 
@@ -12,6 +13,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.util.MultiValueMap;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -29,16 +31,19 @@ import java.util.UUID;
 @RequestMapping("/api/v1/spaces")
 public class SpaceHttpController {
     private final SpaceQueries spaces;
+    private final SpaceRenaming renaming;
     private final SpaceCreationWorkflow creation;
     private final SpaceActorResolver actors;
     private final SpaceRequestParser parser;
 
     public SpaceHttpController(
             SpaceQueries spaces,
+            SpaceRenaming renaming,
             SpaceCreationWorkflow creation,
             SpaceActorResolver actors,
             SpaceRequestParser parser) {
         this.spaces = spaces;
+        this.renaming = renaming;
         this.creation = creation;
         this.actors = actors;
         this.parser = parser;
@@ -66,6 +71,17 @@ public class SpaceHttpController {
             @RequestParam MultiValueMap<String, String> query) {
         UUID actor = actors.requireUser(principal);
         return spaces.get(actor, parser.resourceId(spaceId, query));
+    }
+
+    @PatchMapping(path = "/{spaceId}", consumes = "application/json")
+    public SpaceSummary rename(
+            Principal principal,
+            @PathVariable String spaceId,
+            @RequestBody String body,
+            @RequestParam MultiValueMap<String, String> query) {
+        UUID actor = actors.requireUser(principal);
+        return renaming.rename(
+                actor, parser.resourceId(spaceId, query), parser.parseNameBody(body));
     }
 
     @PostMapping(consumes = "application/json")

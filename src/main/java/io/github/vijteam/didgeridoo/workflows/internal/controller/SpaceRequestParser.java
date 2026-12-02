@@ -41,6 +41,10 @@ public class SpaceRequestParser {
     public Create create(String body, String key, MultiValueMap<String, String> query) {
         validateQuery(query, Set.of());
         UUID requestId = uuid(key, "Idempotency-Key");
+        return new Create(requestId, parseNameBody(body).value());
+    }
+
+    public SpaceName parseNameBody(String body) {
         JsonNode json = object(body, Set.of("name"));
         if (!json.hasNonNull("name")) {
             throw new FieldValidationException("name", FieldErrorCode.REQUIRED, "Name is required");
@@ -49,7 +53,7 @@ public class SpaceRequestParser {
             throw new FieldValidationException(
                     "name", FieldErrorCode.INVALID_TYPE, "Name must be a string");
         }
-        return new Create(requestId, normalizedName(json.get("name").asString()));
+        return normalizedName(json.get("name").asString());
     }
 
     public Search search(MultiValueMap<String, String> query) {
@@ -63,7 +67,7 @@ public class SpaceRequestParser {
         if (name == null || name.isEmpty()) {
             name = "";
         } else {
-            name = normalizedName(name);
+            name = normalizedName(name).value();
         }
         return new Search(name, page, size);
     }
@@ -155,9 +159,9 @@ public class SpaceRequestParser {
         return json;
     }
 
-    private String normalizedName(String raw) {
+    private SpaceName normalizedName(String raw) {
         try {
-            return new SpaceName(raw).value();
+            return new SpaceName(raw);
         } catch (IllegalArgumentException ex) {
             throw invalid("name", "Invalid space name");
         }

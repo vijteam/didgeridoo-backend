@@ -13,6 +13,8 @@ import io.github.vijteam.didgeridoo.tasks.api.TaskQueries;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
@@ -25,6 +27,7 @@ import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.test.json.JsonCompareMode;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
@@ -188,42 +191,80 @@ class AnalyticsHttpTest {
                 .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"));
     }
 
-    @Test
-    void periodUsesCreatedAndDeadlineBoundariesButKeepsCurrentStatusCounts() throws Exception {
-        String from = "2025-01-01T00:00:00Z";
-        String to = "2025-01-08T00:00:00Z";
-        datedTask(open, member, from, from);
-        datedTask(open, member, to, to);
-        datedTask(done, member, "2025-01-07T00:00:00Z", from);
-        datedTask(open, owner, "2024-12-31T00:00:00Z", from);
+    @ParameterizedTest(name = "{0}")
+    @CsvSource({
+        "day,       2025-01-06T00:00:00Z, 2025-01-07T00:00:00Z, 1, 2, 1, 1",
+        "week,      2025-01-06T00:00:00Z, 2025-01-13T00:00:00Z, 3, 3, 3, 2",
+        "custom,    2025-01-06T07:30:00Z, 2025-01-13T00:00:00Z, 2, 1, 2, 1",
+        "empty,     2025-01-14T00:00:00Z, 2025-01-15T00:00:00Z, 0, 0, 0, 0",
+        "all time,                      ,                     , 5, 3, 3, 2"
+    })
+    void periodFiltersTotalsAndOverdueButKeepsCurrentStatusCounts(
+            String period,
+            String from,
+            String to,
+            int spaceTotal,
+            int spaceOverdue,
+            int memberTotal,
+            int memberOverdue)
+            throws Exception {
+        String monday = "2025-01-06T00:00:00Z";
+        String tuesday = "2025-01-07T00:00:00Z";
+        String nextMonday = "2025-01-13T00:00:00Z";
+        datedTask(open, member, monday, monday);
+        datedTask(open, member, tuesday, tuesday);
+        datedTask(done, member, "2025-01-12T23:59:59Z", tuesday);
+        datedTask(open, owner, "2025-01-05T23:59:59Z", monday);
+        datedTask(open, null, nextMonday, null);
 
-        mvc.perform(
-                        get(spacePath())
-                                .session(session(guest))
-                                .queryParam("from", from)
-                                .queryParam("to", to))
+        mvc.perform(analyticsRequest(guest, spacePath(), from, to))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.total").value(2))
-                .andExpect(jsonPath("$.overdue").value(2))
-                .andExpect(jsonPath("$.statuses[0].count").value(3))
-                .andExpect(jsonPath("$.statuses[1].count").value(1));
-        mvc.perform(
-                        get(memberPath(member))
-                                .session(session(member))
-                                .queryParam("from", from)
-                                .queryParam("to", to))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.total").value(2))
-                .andExpect(jsonPath("$.overdue").value(1))
-                .andExpect(jsonPath("$.statuses[0].count").value(2));
-        mvc.perform(
-                        get(spacePath())
-                                .session(session(owner))
-                                .queryParam("from", to)
-                                .queryParam("to", from))
-                .andExpect(status().isBadRequest());
-        mvc.perform(get(spacePath()).session(session(owner)).queryParam("from", from))
-                .andExpect(status().isBadRequest());
+                .andExpect(
+                        content()
+                                .json(
+                                        snapshot(spaceTotal, spaceOverdue, 4, 1),
+                                        JsonCompareMode.STRICT));
+        String expectedMember = snapshot(memberTotal, memberOverdue, 2, 1);
+        for (UUID actor : List.of(member, owner)) {
+            mvc.perform(analyticsRequest(actor, memberPath(member), from, to))
+                    .andExpect(status().isOk())
+                    .andExpect(content().json(expectedMember, JsonCompareMode.STRICT));
+        }
+    }
+
+    @Test
+    void bothEndpointsRejectInvalidPeriodBounds() throws Exception {
+        String from = "2025-01-06T00:00:00Z";
+        String to = "2025-01-07T00:00:00Z";
+        for (String path : List.of(spacePath(), memberPath(member))) {
+            mvc.perform(analyticsRequest(owner, path, to, from))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.fieldErrors[0].field").value("to"));
+            mvc.perform(analyticsRequest(owner, path, from, from))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.fieldErrors[0].field").value("to"));
+            mvc.perform(analyticsRequest(owner, path, from, null))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.fieldErrors[0].field").value("to"));
+            mvc.perform(analyticsRequest(owner, path, "2025-01-06T03:00:00+03:00", to))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.fieldErrors[0].field").value("from"));
+            mvc.perform(analyticsRequest(owner, path, from, to).queryParam("from", from))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.fieldErrors[0].field").value("from"));
+        }
+    }
+
+    private MockHttpServletRequestBuilder analyticsRequest(
+            UUID actor, String path, String from, String to) {
+        var request = get(path).session(session(actor));
+        if (from != null) {
+            request.queryParam("from", from);
+        }
+        if (to != null) {
+            request.queryParam("to", to);
+        }
+        return request;
     }
 
     private void datedTask(UUID status, UUID assignee, String created, String deadline) {
@@ -231,12 +272,13 @@ class AnalyticsHttpTest {
                 """
                 INSERT INTO tasks(space_id, creator_user_id, assignee_user_id, status_id, title,
                                   assignment_source, created_at, deadline_at)
-                VALUES (?, ?, ?, ?, 'Analytics dated task', 'DIRECT', CAST(? AS timestamptz), CAST(? AS timestamptz))
+                VALUES (?, ?, ?, ?, 'Analytics dated task', ?, CAST(? AS timestamptz), CAST(? AS timestamptz))
                 """,
                 space,
                 owner,
                 assignee,
                 status,
+                assignee == null ? null : "DIRECT",
                 created,
                 deadline);
     }
@@ -332,12 +374,16 @@ class AnalyticsHttpTest {
     }
 
     private String snapshot(int openCount, int doneCount) {
+        return snapshot(openCount + doneCount, 0, openCount, doneCount);
+    }
+
+    private String snapshot(int total, int overdue, int openCount, int doneCount) {
         return """
-                {"total":%d,"overdue":0,"statuses":[
+                {"total":%d,"overdue":%d,"statuses":[
                   {"statusId":"%s","name":"Open","position":0,"count":%d},
                   {"statusId":"%s","name":"Done","position":10,"count":%d}
                 ]}
                 """
-                .formatted(openCount + doneCount, open, openCount, done, doneCount);
+                .formatted(total, overdue, open, openCount, done, doneCount);
     }
 }

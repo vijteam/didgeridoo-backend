@@ -1,6 +1,7 @@
 package io.github.vijteam.didgeridoo.spaces.internal.controller;
 
 import static org.awaitility.Awaitility.await;
+import static org.hamcrest.Matchers.contains;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers.springSecurity;
@@ -28,8 +29,11 @@ import org.springframework.mock.web.MockHttpSession;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.web.context.HttpSessionSecurityContextRepository;
+import org.springframework.security.web.csrf.CsrfToken;
+import org.springframework.test.json.JsonCompareMode;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.context.WebApplicationContext;
@@ -37,7 +41,9 @@ import org.springframework.web.context.WebApplicationContext;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.*;
@@ -633,6 +639,225 @@ class SpaceParticipationHttpTest {
                         () ->
                                 Boolean.TRUE.equals(
                                         jdbc.queryForObject(query, Boolean.class, backendPid)));
+    }
+
+    @Test
+    void ownerRenamesOneSpaceAndTheNewNameAppearsInReadsAndSearch() throws Exception {
+        MockHttpSession session = login(owner);
+        String path = "/api/v1/spaces/" + space;
+        var original =
+                mvc.perform(get(path).session(session)).andExpect(status().isOk()).andReturn();
+        JsonNode originalCard = mapper.readTree(original.getResponse().getContentAsString());
+        var token = (CsrfToken) original.getRequest().getAttribute(CsrfToken.class.getName());
+        assertNotNull(token);
+        String renameBody = "{\"name\":\"  Cafe\\u0301 team  \"}";
+        var renamed =
+                mvc.perform(
+                                renameRequest(space, renameBody)
+                                        .session(session)
+                                        .header(token.getHeaderName(), token.getToken()))
+                        .andExpect(status().isOk())
+                        .andExpect(jsonPath("$.id").value(space.toString()))
+                        .andExpect(jsonPath("$.name").value("Café team"))
+                        .andExpect(
+                                jsonPath("$.createdAt")
+                                        .value(originalCard.get("createdAt").asString()))
+                        .andReturn();
+        String card = renamed.getResponse().getContentAsString(StandardCharsets.UTF_8);
+        Instant updatedAt = Instant.parse(mapper.readTree(card).get("updatedAt").asString());
+        assertTrue(updatedAt.isAfter(Instant.parse(originalCard.get("updatedAt").asString())));
+        mvc.perform(get(path).session(session))
+                .andExpect(status().isOk())
+                .andExpect(content().json(card, JsonCompareMode.STRICT));
+        mvc.perform(
+                        renameRequest(space, renameBody)
+                                .session(session)
+                                .header(token.getHeaderName(), token.getToken()))
+                .andExpect(status().isOk())
+                .andExpect(content().json(card, JsonCompareMode.STRICT));
+        mvc.perform(get("/api/v1/spaces/" + otherSpace).session(login(owner)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.name").value("Other"));
+        mvc.perform(get("/api/v1/spaces").session(login(owner)).param("name", "CAFÉ TEAM"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.totalElements").value(1))
+                .andExpect(jsonPath("$.items[0].id").value(space.toString()));
+        mvc.perform(get("/api/v1/spaces").session(login(owner)).param("name", "Participation"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.totalElements").value(0));
+    }
+
+    @Test
+    void renameRequiresAnOwnerInTheTargetSpaceAndValidSessionCsrf() throws Exception {
+        member(recipient, space, "MEMBER");
+        member(recipient, otherSpace, "OWNER");
+        member(guest, space, "GUEST");
+        String body = "{\"name\":\"Renamed\"}";
+
+        mvc.perform(renameRequest(space, body).with(csrf().asHeader()))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("UNAUTHENTICATED"));
+        mvc.perform(renameRequest(space, body).session(login(owner)))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("INVALID_CSRF_TOKEN"));
+        mvc.perform(
+                        renameRequest(space, body)
+                                .session(login(owner))
+                                .with(csrf().asHeader().useInvalidToken()))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("INVALID_CSRF_TOKEN"));
+        for (User actor : List.of(recipient, guest)) {
+            mvc.perform(renameRequest(space, body).session(login(actor)).with(csrf().asHeader()))
+                    .andExpect(status().isForbidden())
+                    .andExpect(jsonPath("$.code").value("FORBIDDEN"));
+        }
+        mvc.perform(renameRequest(space, body).session(login(outsider)).with(csrf().asHeader()))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("NOT_FOUND"));
+        mvc.perform(
+                        renameRequest(UUID.randomUUID(), body)
+                                .session(login(owner))
+                                .with(csrf().asHeader()))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("NOT_FOUND"));
+        mvc.perform(get("/api/v1/spaces/" + space).session(login(owner)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.name").value("Participation"));
+    }
+
+    @Test
+    void renameStrictlyValidatesNameAndRequest() throws Exception {
+        for (String body :
+                List.of(
+                        "{}",
+                        "{\"name\":null}",
+                        "{\"name\":42}",
+                        "{\"name\":\" \"}",
+                        "{\"name\":\"a\\u202Eb\"}",
+                        "{\"name\":\"\\uD800\"}",
+                        "{\"name\":\"" + "a".repeat(151) + "\"}")) {
+            mvc.perform(renameRequest(space, body).session(login(owner)).with(csrf().asHeader()))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"))
+                    .andExpect(jsonPath("$.fieldErrors[0].field").value("name"));
+        }
+        mvc.perform(
+                        renameRequest(space, "{\"name\":\"Renamed\",\"actorId\":\"ignored\"}")
+                                .session(login(owner))
+                                .with(csrf().asHeader()))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.fieldErrors[0].field").value("actorId"));
+        mvc.perform(
+                        renameRequest(space, "{\"name\":\"First\",\"name\":\"Second\"}")
+                                .session(login(owner))
+                                .with(csrf().asHeader()))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("MALFORMED_JSON"));
+        mvc.perform(
+                        renameRequest(space, "{\"name\":\"Renamed\"}")
+                                .param("name", "Ignored")
+                                .session(login(owner))
+                                .with(csrf().asHeader()))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.fieldErrors[0].field").value("name"));
+    }
+
+    @Test
+    void renameRechecksOwnershipAfterConcurrentDemotionCommits() throws Exception {
+        member(recipient, space, "OWNER");
+        try (var executor = Executors.newSingleThreadExecutor()) {
+            var rename =
+                    transaction.execute(
+                            transactionStatus -> {
+                                assertDoesNotThrow(
+                                        () ->
+                                                changeRole(owner, recipient, SpaceRole.MEMBER)
+                                                        .andExpect(status().isOk()));
+                                int blocker =
+                                        jdbc.queryForObject(
+                                                "SELECT pg_backend_pid()", Integer.class);
+                                var pending =
+                                        executor.submit(
+                                                () ->
+                                                        mvc.perform(
+                                                                renameRequest(
+                                                                                space,
+                                                                                "{\"name\":\"Renamed\"}")
+                                                                        .session(login(recipient))
+                                                                        .with(csrf().asHeader())));
+                                awaitRequestBlockedBy(blocker);
+                                return pending;
+                            });
+            rename.get(20, TimeUnit.SECONDS)
+                    .andExpect(status().isForbidden())
+                    .andExpect(jsonPath("$.code").value("FORBIDDEN"));
+        }
+        mvc.perform(get("/api/v1/spaces/" + space).session(login(owner)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.name").value("Participation"));
+    }
+
+    private MockHttpServletRequestBuilder renameRequest(UUID spaceId, String body) {
+        return patch("/api/v1/spaces/" + spaceId).contentType("application/json").content(body);
+    }
+
+    @Test
+    void permissionsStayScopedToEachSpaceWhenOneUserHasDifferentRoles() throws Exception {
+        decide(recipient, invitation(recipient).get("id").asString(), "ACCEPTED")
+                .andExpect(status().isOk());
+        String ownerInvitation =
+                invite(
+                                owner,
+                                otherSpace,
+                                UUID.randomUUID().toString(),
+                                """
+                                {"username":"%s","role":"OWNER"}
+                                """
+                                        .formatted(recipient.getUsername()))
+                        .andExpect(status().isCreated())
+                        .andReturn()
+                        .getResponse()
+                        .getContentAsString();
+        decide(recipient, mapper.readTree(ownerInvitation).get("id").asString(), "ACCEPTED")
+                .andExpect(status().isOk());
+
+        MockHttpSession session = login(recipient);
+        String memberSpace = "/api/v1/spaces/" + space;
+        String ownerSpace = "/api/v1/spaces/" + otherSpace;
+        String recipientRole = "$.items[?(@.userId == '%s')].role".formatted(recipient.getId());
+        mvc.perform(get(ownerSpace + "/memberships").session(session))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath(recipientRole).value(contains("OWNER")));
+        mvc.perform(get(memberSpace + "/memberships").session(session))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath(recipientRole).value(contains("MEMBER")));
+
+        mvc.perform(get(ownerSpace + "/invitations").session(session)).andExpect(status().isOk());
+        mvc.perform(get(memberSpace + "/invitations").session(session))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("FORBIDDEN"));
+
+        String ownerAnalytics = "/memberships/" + owner.getId() + "/analytics";
+        mvc.perform(get(ownerSpace + ownerAnalytics).session(session)).andExpect(status().isOk());
+        mvc.perform(get(memberSpace + ownerAnalytics).session(session))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("FORBIDDEN"));
+        mvc.perform(get(membershipPath(recipient) + "/analytics").session(session))
+                .andExpect(status().isOk());
+
+        mvc.perform(
+                        patch(membershipPath(recipient))
+                                .session(login(owner))
+                                .with(csrf().asHeader())
+                                .contentType("application/json")
+                                .content("{\"role\":\"GUEST\",\"affectedCount\":0}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.role").value("GUEST"));
+        mvc.perform(get(memberSpace + "/analytics").session(session)).andExpect(status().isOk());
+        mvc.perform(get(membershipPath(recipient) + "/analytics").session(session))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("FORBIDDEN"));
+        mvc.perform(get(ownerSpace + ownerAnalytics).session(session)).andExpect(status().isOk());
     }
 
     @Test
