@@ -1,15 +1,12 @@
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/brand/dark.png">
-  <img src="docs/brand/light.png" alt="Didgeridoo · задачи командного пространства" width="100%">
-</picture>
+<a name="top"></a>
+
+![Didgeridoo · задачи командного пространства](docs/brand/cover.png)
 
 # Didgeridoo Backend
 
 Сервер для команд, которые ведут задачи в отдельных рабочих пространствах. У задачи есть статус, исполнитель и история изменений. По ним можно узнать, кто сейчас отвечает за работу и когда она перешла на следующий этап. Проект в разработке.
 
-<a href="#quickstart"><img src="docs/brand/launch.svg" alt="Быстрый запуск" width="196" height="44"></a>
-<a href="#api"><img src="docs/brand/api.svg" alt="Пример API" width="164" height="44"></a>
-<a href="#architecture"><img src="docs/brand/architecture.svg" alt="Как устроен проект" width="222" height="44"></a>
+[`Java 25`](pom.xml) · [`Spring Boot`](pom.xml) · [`PostgreSQL 17`](compose.yaml) · [`Flyway`](src/main/resources/db/migration) · [`Docker Compose`](compose.yaml)
 
 [Польза для команды](#value) · [Что доступно сейчас](#limits) · [Справочник разработчика](docs/development.md)
 
@@ -90,15 +87,15 @@ curl -i http://localhost:8080/api/v1/spaces/00000000-0000-0000-0000-000000000001
 
 Один сервер на Java 25 и Spring Boot обслуживает запросы к PostgreSQL. При чтении карточки задачи модуль задач запрашивает роль участника у модуля пространств, прежде чем вернуть данные.
 
-```mermaid
-flowchart LR
-    Client["Клиент с сессией"] --> HTTP["Контроллер задач"]
-    HTTP --> Tasks["Сервис чтения задач"]
-    Tasks --> Spaces["spaces · проверка членства"]
-    Spaces --> DB[("PostgreSQL")]
-    Tasks --> Repo["Репозиторий задач"]
-    Repo --> DB
-```
+![Архитектура backend. Чтение задач и создание пространства от HTTP до PostgreSQL](docs/brand/backend.svg)
+
+[Открыть диаграмму крупнее](docs/brand/backend.svg)
+
+**Чтение задач.** Контроллер получает идентификатор пользователя через `TaskActorResolver`. Сервис проверяет членство через публичный контракт `SpaceAccess`, затем читает задачи или историю в пределах выбранного пространства. Запрос без сессии возвращает HTTP 401. Если у пользователя нет доступа к пространству, клиент получает HTTP 404.
+
+**Создание пространства.** В одной транзакции workflow резервирует ключ запроса, создаёт пространство с владельцем, инициализирует статусы и сохраняет результат. При повторе запроса с тем же ключом и именем сервис возвращает уже созданное пространство. Если имя для того же ключа изменилось, возникает конфликт.
+
+**Запись задач.** Отдельный `TaskWritingController` регистрируется при `didgeridoo.tasks.http.writes-enabled=true`. Он использует `TaskWriteSecurity` для проверки сессии и CSRF перед вызовом сервисов задач. Требования к подключению описаны в [ограничениях](#limits).
 
 | Где искать | Что там находится |
 | --- | --- |
@@ -107,3 +104,8 @@ flowchart LR
 | [workflows](src/main/java/io/github/vijteam/didgeridoo/workflows) | Создание пространства вместе с владельцем и начальными статусами |
 | [Миграции Flyway](src/main/resources/db/migration) | Схема PostgreSQL |
 | [Тесты](src/test) и [справочник разработчика](docs/development.md) | Проверки контроллеров и сервисов, запуск через Maven или IDE, форматирование и детали реализации |
+
+<a href="#quickstart"><img src="docs/brand/launch.svg" alt="Быстрый запуск" width="196" height="44"></a>
+<a href="#api"><img src="docs/brand/api.svg" alt="Пример API" width="164" height="44"></a>
+<a href="#architecture"><img src="docs/brand/architecture.svg" alt="Как устроен проект" width="222" height="44"></a>
+<a href="#top"><img src="docs/brand/top.svg" alt="Наверх" width="136" height="44"></a>
