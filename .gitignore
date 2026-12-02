@@ -48,3 +48,13 @@ Thumbs.db
 ### Other ###
 **/drafts/
 **/docs/
+!/docs/
+/docs/*
+!/docs/development.md
+!/docs/brand/
+/docs/brand/*
+!/docs/brand/light.png
+!/docs/brand/dark.png
+!/docs/brand/launch.svg
+!/docs/brand/api.svg
+!/docs/brand/architecture.svg
