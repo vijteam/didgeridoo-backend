@@ -242,11 +242,11 @@ async function show() {
     return;
   }
   if (!space) return;
-  await context();
   if (route === "Задачи") {
     await taskPage();
     return;
   }
+  await context();
   if (route === "Участники") {
     const invites = isOwner()
       ? await pages<Invitation>(base() + "/invitations")
@@ -453,8 +453,21 @@ function calendar() {
 }
 const lostAccess = (error: unknown) =>
   error instanceof ApiError && (error.status === 403 || error.status === 404);
+async function currentUserId() {
+  if (!self || self.id) return self?.id;
+  for (const s of spaces) {
+    try {
+      const roster = await pages<Member>(
+        "/spaces/" + segment(s.id) + "/memberships",
+      );
+      const actor = roster.find((m) => m.username === self?.username);
+      if (actor) return (self.id = actor.userId);
+    } catch (error) {
+      if (!lostAccess(error)) throw error;
+    }
+  }
+}
 async function loadSources() {
-  spaces = await pages<SpaceSummary>("/spaces");
   sourceData.clear();
   for (let i = 0; i < spaces.length; i += 4) {
     await Promise.all(
@@ -507,16 +520,11 @@ function lanes(columns: BoardColumn[]) {
 }
 async function taskPage(retried = false) {
   if (space) await catalogs();
-  else await loadSources();
+  else spaces = await pages<SpaceSummary>("/spaces");
   const params = new URLSearchParams();
   if (query) params.set("q", query);
   const mine = route === "Мои задачи";
-  const myId =
-    self?.id ||
-    [...sourceData.values()]
-      .flatMap((s) => s.members)
-      .find((m) => m.username === self?.username)?.userId;
-  const assignee = mine ? myId : whoFilter;
+  const assignee = mine ? await currentUserId() : whoFilter;
   if (assignee) params.set("assigneeId", assignee);
   if (tagFilter.length) params.set("tagIds", tagFilter.join(","));
   if (deadlinePeriod === "RANGE") {
@@ -553,10 +561,12 @@ async function taskPage(retried = false) {
     const changed =
       latest.length !== spaces.length || spaces.some((s) => !allowed.has(s.id));
     spaces = latest;
-    for (const id of sourceData.keys())
-      if (!allowed.has(id)) sourceData.delete(id);
     if (changed && !retried) return taskPage(true);
+    // Membership IDs can stay the same while the viewer's role changes.
+    await loadSources();
     tasks = tasks.filter((t) => sourceData.has(t.spaceId));
+  } else {
+    await context();
   }
   let result = tasks.map(taskCard).join("") || empty("Задач пока нет.");
   if (view === "Доска" && columns.length) result = lanes(columns);
@@ -674,8 +684,14 @@ async function detail(id: string) {
   if (!row) return;
   const t = await read<TaskView>(taskUrl(row));
   tasks = tasks.map((x) => (x.id === id ? t : x));
-  const { statuses, members, tags } = scope(t);
   const changes = await pages<Change>(taskUrl(t) + "/changes");
+  const source = scope(t);
+  const roster = await pages<Member>(
+    "/spaces/" + segment(t.spaceId) + "/memberships",
+  );
+  if (space) members = roster;
+  else source.members = roster;
+  const { statuses, members: taskMembers, tags } = scope(t);
   const status = canChange(t)
     ? form(
         "status",
@@ -701,7 +717,7 @@ async function detail(id: string) {
             "member",
             [
               ["", "Свободна"],
-              ...members
+              ...taskMembers
                 .filter((m) => m.role !== "GUEST")
                 .map((m): [string, string] => [m.userId, m.displayName]),
             ],

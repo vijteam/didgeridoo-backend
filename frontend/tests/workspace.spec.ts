@@ -23,6 +23,8 @@ async function workspace(page: Page) {
   const state = {
     revoked: false,
     revokeMidpage: false,
+    downgradeMidpage: false,
+    downgraded: false,
     denyDetail: false,
     conflict: false,
     writes: [] as string[],
@@ -64,7 +66,7 @@ async function workspace(page: Page) {
             userId: "me",
             username: "ana",
             displayName: "Аня",
-            role: sid === studio.id ? "MEMBER" : "GUEST",
+            role: sid === studio.id && !state.downgraded ? "MEMBER" : "GUEST",
           },
           {
             userId: "other",
@@ -81,6 +83,14 @@ async function workspace(page: Page) {
         { id: sid + "-start", kind: "INITIAL", position: 0, name: "Начало" },
         { id: sid + "-final", kind: "FINAL", position: 1, name: "Конец" },
       ]);
+    if (resource === "analytics") {
+      const weekly = url.searchParams.has("from") && url.searchParams.has("to");
+      return reply({
+        total: weekly ? 2 : 5,
+        overdue: weekly ? 1 : 3,
+        statuses: [{ name: "В работе", count: 5 }],
+      });
+    }
     if (resource === "tasks" && id) {
       if (state.denyDetail) {
         state.revoked = true;
@@ -114,6 +124,7 @@ async function workspace(page: Page) {
     if (path === "/tasks" || resource === "tasks") {
       state.queries.push(url.searchParams);
       const n = Number(url.searchParams.get("page"));
+      if (state.downgradeMidpage && n === 1) state.downgraded = true;
       if (state.revokeMidpage && n === 1) state.revoked = true;
       const visible = rows.filter(
         (t) =>
@@ -267,4 +278,47 @@ test("В демо период меняет счётчики и сохраняе
       .locator(".meter i")
       .evaluateAll((els) => els.map((el) => el.getAttribute("style"))),
   ).toEqual(widths);
+});
+
+test("Понижение роли между страницами оставляет доску доступной только для чтения", async ({
+  page,
+}) => {
+  const state = await workspace(page);
+  await action(page, "route", "Все задачи").click();
+  await expect(page.locator(".task[draggable=true]")).toHaveCount(50);
+  state.downgradeMidpage = true;
+  await action(page, "view", "Доска").click();
+  await expect(page.locator("[data-stage=OPEN] .task")).toHaveCount(50);
+  await expect(page.locator(".task[draggable=true]")).toHaveCount(0);
+  await action(page, "task", "task-0").click();
+  await expect(
+    page.locator("dialog [data-form=status],dialog [data-action=edit-task]"),
+  ).toHaveCount(0);
+  expect(state.writes).toEqual([]);
+});
+
+test("Недельная аналитика запрашивает местную неделю и обновляет показатели", async ({
+  page,
+}) => {
+  await page.clock.setFixedTime(new Date("2026-09-06T15:00:00Z"));
+  await workspace(page);
+  await action(page, "space", "studio").click();
+  await action(page, "route", "Аналитика").click();
+  const metrics = page.locator("#metrics");
+  await expect(metrics).toContainText("Всего задач: 5");
+  await page.getByLabel("Период").selectOption("WEEK");
+  const weekly = page.waitForResponse(
+    (r) =>
+      new URL(r.url()).pathname.endsWith("/analytics") &&
+      new URL(r.url()).searchParams.has("from"),
+  );
+  await page.locator("[data-form=metrics]").getByRole("button").click();
+  const response = await weekly;
+  expect(response.status()).toBe(200);
+  const query = new URL(response.url()).searchParams;
+  expect(query.get("from")).toBe("2026-08-31T04:00:00.000Z");
+  expect(query.get("to")).toBe("2026-09-07T03:00:00.000Z");
+  await expect(metrics).toContainText("Всего задач: 2");
+  await expect(metrics).toContainText("Просрочено: 1");
+  await expect(metrics.locator(".entry").last()).toContainText("В работе5");
 });
