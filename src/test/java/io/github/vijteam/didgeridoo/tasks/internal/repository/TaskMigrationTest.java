@@ -57,7 +57,7 @@ class TaskMigrationTest {
                 user);
         Flyway flyway = latestMigration();
         flyway.migrate();
-        assertEquals("9", flyway.info().current().getVersion().toString());
+        assertEquals("10", flyway.info().current().getVersion().toString());
         assertEquals(
                 user,
                 jdbc.queryForObject(
@@ -78,6 +78,9 @@ class TaskMigrationTest {
                                     UUID space = UUID.randomUUID();
                                     UUID statusId = UUID.randomUUID();
                                     UUID taskId = UUID.randomUUID();
+                                    jdbc.update(
+                                            "INSERT INTO " + schema + ".spaces(id, name) VALUES (?, 'Rollback')",
+                                            space);
                                     jdbc.update(
                                             "INSERT INTO "
                                                     + schema
