@@ -82,6 +82,19 @@ public class SpaceRequestParser {
         return uuid(memberId, "userId");
     }
 
+    public UUID confirmedDeletion(String id, MultiValueMap<String, String> query) {
+        validateQuery(query, Set.of("confirmed"));
+        String confirmation = query.getFirst("confirmed");
+        if (confirmation == null) {
+            throw new FieldValidationException(
+                    "confirmed", FieldErrorCode.REQUIRED, "Confirm deletion of the space");
+        }
+        if (!"true".equals(confirmation)) {
+            throw invalid("confirmed", "Set confirmed to true to delete the space");
+        }
+        return uuid(id, "spaceId");
+    }
+
     public RoleChange roleChange(String body) {
         JsonNode json = object(body, Set.of("role", "affectedCount"));
         String rawRole = requiredString(json, "role");

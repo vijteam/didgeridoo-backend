@@ -9,11 +9,13 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import io.github.vijteam.didgeridoo.TestcontainersConfiguration;
 import io.github.vijteam.didgeridoo.identity.internal.model.User;
 import io.github.vijteam.didgeridoo.identity.internal.repository.UserRepository;
+import io.github.vijteam.didgeridoo.workflows.internal.service.SpaceMembershipWorkflow;
 
 import org.junit.jupiter.api.*;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
+import org.springframework.dao.DataAccessException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.mock.web.MockHttpSession;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
@@ -33,6 +35,7 @@ class SpaceHttpIntegrationTest {
     @Autowired WebApplicationContext context;
     @Autowired UserRepository users;
     @Autowired JdbcTemplate jdbc;
+    @Autowired SpaceMembershipWorkflow membership;
     MockMvc mvc;
     User owner;
     User stranger;
@@ -68,6 +71,8 @@ class SpaceHttpIntegrationTest {
     void cleanup() {
         jdbc.execute("DROP TRIGGER IF EXISTS fail_http_status ON task_statuses");
         jdbc.execute("DROP FUNCTION IF EXISTS fail_http_status()");
+        jdbc.update(
+                "DELETE FROM tasks WHERE space_id IN (SELECT id FROM spaces WHERE name=?)", name);
         jdbc.update(
                 "DELETE FROM task_statuses WHERE space_id IN (SELECT id FROM spaces WHERE name=?)",
                 name);
@@ -158,6 +163,232 @@ class SpaceHttpIntegrationTest {
             mvc.perform(get("/api/v1/spaces/" + id).session(login(stranger.getUsername())))
                     .andExpect(status().isOk());
         }
+    }
+
+    @Test
+    void deletesOnlyTheConfirmedSpaceForAnOwnerWithCsrf() throws Exception {
+        UUID space = UUID.fromString(create());
+        String path = "/api/v1/spaces/" + space;
+        UUID other = UUID.fromString(create());
+        UUID task = addSpaceData(space);
+        UUID otherTask = addSpaceData(other);
+
+        mvc.perform(delete(path).param("confirmed", "true").with(csrf().asHeader()))
+                .andExpect(status().isUnauthorized());
+        mvc.perform(delete(path).session(session).param("confirmed", "true"))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("INVALID_CSRF_TOKEN"));
+        mvc.perform(delete(path).session(session).with(csrf().asHeader()))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.fieldErrors[0].field").value("confirmed"));
+        for (String[] values : new String[][] {{"false"}, {"true", "true"}}) {
+            mvc.perform(
+                            delete(path)
+                                    .session(session)
+                                    .param("confirmed", values)
+                                    .with(csrf().asHeader()))
+                    .andExpect(status().isBadRequest());
+        }
+
+        var otherSession = login(stranger.getUsername());
+        mvc.perform(
+                        delete(path)
+                                .session(otherSession)
+                                .param("confirmed", "true")
+                                .with(csrf().asHeader()))
+                .andExpect(status().isNotFound());
+        jdbc.update(
+                "INSERT INTO space_memberships(space_id,user_id,role) VALUES (?,?,'MEMBER')",
+                space,
+                stranger.getId());
+        for (String role : java.util.List.of("MEMBER", "GUEST")) {
+            jdbc.update(
+                    "UPDATE space_memberships SET role=?::space_role WHERE space_id=? AND user_id=?",
+                    role,
+                    space,
+                    stranger.getId());
+            mvc.perform(
+                            delete(path)
+                                    .session(otherSession)
+                                    .param("confirmed", "true")
+                                    .with(csrf().asHeader()))
+                    .andExpect(status().isForbidden())
+                    .andExpect(jsonPath("$.code").value("FORBIDDEN"));
+        }
+        assertSpaceData(space, task, 2);
+
+        mvc.perform(
+                        delete(path)
+                                .session(session)
+                                .param("confirmed", "true")
+                                .with(csrf().asHeader()))
+                .andExpect(status().isNoContent())
+                .andExpect(content().string(""));
+        mvc.perform(
+                        delete(path)
+                                .session(session)
+                                .param("confirmed", "true")
+                                .with(csrf().asHeader()))
+                .andExpect(status().isNotFound());
+        assertSpaceData(space, task, 0);
+        assertSpaceData(other, otherTask, 1);
+    }
+
+    @Test
+    void rollsBackTaskCleanupWhenSpaceDeletionFails() throws Exception {
+        String id = create();
+        UUID space = UUID.fromString(id);
+        UUID task = addSpaceData(space);
+        jdbc.execute(
+                "CREATE FUNCTION fail_http_space_delete() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'Injected space deletion failure'; END $$");
+        jdbc.execute(
+                "CREATE TRIGGER fail_http_space_delete BEFORE DELETE ON spaces FOR EACH ROW EXECUTE FUNCTION fail_http_space_delete()");
+        try {
+            mvc.perform(
+                            delete("/api/v1/spaces/" + id)
+                                    .session(session)
+                                    .param("confirmed", "true")
+                                    .with(csrf().asHeader()))
+                    .andExpect(status().isInternalServerError())
+                    .andExpect(jsonPath("$.code").value("INTERNAL_ERROR"));
+            assertSpaceData(space, task, 1);
+        } finally {
+            jdbc.execute("DROP TRIGGER fail_http_space_delete ON spaces");
+            jdbc.execute("DROP FUNCTION fail_http_space_delete()");
+        }
+    }
+
+    @Test
+    void rollsBackExclusionAndDepartureWhenDeletingMembershipFails() throws Exception {
+        UUID space = UUID.fromString(create());
+        UUID task = addSpaceData(space);
+        jdbc.update(
+                "INSERT INTO space_memberships(space_id,user_id,role) VALUES (?,?,'MEMBER')",
+                space,
+                stranger.getId());
+        jdbc.execute(
+                "CREATE FUNCTION fail_http_membership_delete() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'Injected membership deletion failure'; END $$");
+        jdbc.execute(
+                "CREATE TRIGGER fail_http_membership_delete BEFORE DELETE ON space_memberships FOR EACH ROW EXECUTE FUNCTION fail_http_membership_delete()");
+        try {
+            setAssignee(task, stranger.getId());
+            assertThrows(
+                    DataAccessException.class,
+                    () -> membership.exclude(owner.getId(), space, stranger.getId()));
+            assertAssignment(task, stranger.getId());
+
+            setAssignee(task, owner.getId());
+            UUID request = UUID.randomUUID();
+            assertThrows(
+                    DataAccessException.class,
+                    () ->
+                            membership.depart(
+                                    owner.getId(), space, request, stranger.getId(), false, true));
+            assertAssignment(task, owner.getId());
+            assertEquals(
+                    java.util.List.of("MEMBER", "OWNER"),
+                    jdbc.queryForList(
+                            "SELECT role::text FROM space_memberships WHERE space_id=? ORDER BY role",
+                            String.class,
+                            space));
+            assertFalse(
+                    jdbc.queryForObject(
+                            "SELECT EXISTS (SELECT 1 FROM space_departure_requests WHERE request_id=?)",
+                            Boolean.class,
+                            request));
+        } finally {
+            jdbc.execute("DROP TRIGGER fail_http_membership_delete ON space_memberships");
+            jdbc.execute("DROP FUNCTION fail_http_membership_delete()");
+        }
+    }
+
+    private void setAssignee(UUID task, UUID assignee) {
+        jdbc.update(
+                "UPDATE tasks SET assignee_user_id=?, assignment_source='DIRECT' WHERE id=?",
+                assignee,
+                task);
+    }
+
+    private void assertAssignment(UUID task, UUID assignee) {
+        assertEquals(
+                assignee,
+                jdbc.queryForObject(
+                        "SELECT assignee_user_id FROM tasks WHERE id=?", UUID.class, task));
+        assertEquals(
+                1L,
+                jdbc.queryForObject(
+                        "SELECT count(*) FROM task_changes WHERE task_id=?", Long.class, task));
+    }
+
+    private UUID addSpaceData(UUID space) {
+        UUID task = UUID.randomUUID();
+        UUID tag = UUID.randomUUID();
+        jdbc.update(
+                """
+                INSERT INTO tasks(id,space_id,creator_user_id,status_id,title)
+                SELECT ?,?,?,id,'Task' FROM task_statuses WHERE space_id=? AND kind='INITIAL'
+                """,
+                task,
+                space,
+                owner.getId(),
+                space);
+        jdbc.update(
+                "INSERT INTO task_changes(task_id,actor_user_id,kind,changed_fields) VALUES (?,?,'CREATED','{}')",
+                task,
+                owner.getId());
+        jdbc.update("INSERT INTO space_tags(id,space_id,name) VALUES (?,?,'Tag')", tag, space);
+        jdbc.update(
+                "INSERT INTO task_tags(space_id,task_id,tag_id) VALUES (?,?,?)", space, task, tag);
+        jdbc.update(
+                "INSERT INTO space_invitations(space_id,invitee_user_id,inviter_user_id,request_id) VALUES (?,?,?,?)",
+                space,
+                stranger.getId(),
+                owner.getId(),
+                UUID.randomUUID());
+        return task;
+    }
+
+    private void assertSpaceData(UUID space, UUID task, long memberships) {
+        var counts =
+                jdbc.queryForObject(
+                        """
+                SELECT
+                    (SELECT count(*) FROM spaces WHERE id=?),
+                    (SELECT count(*) FROM space_memberships WHERE space_id=?),
+                    (SELECT count(*) FROM task_statuses WHERE space_id=?),
+                    (SELECT count(*) FROM tasks WHERE space_id=?),
+                    (SELECT count(*) FROM task_changes WHERE task_id=?),
+                    (SELECT count(*) FROM space_tags WHERE space_id=?),
+                    (SELECT count(*) FROM task_tags WHERE space_id=?),
+                    (SELECT count(*) FROM space_invitations WHERE space_id=?),
+                    (SELECT count(*) FROM space_creation_requests WHERE space_id=?)
+                """,
+                        (rs, row) ->
+                                java.util.List.of(
+                                        rs.getLong(1),
+                                        rs.getLong(2),
+                                        rs.getLong(3),
+                                        rs.getLong(4),
+                                        rs.getLong(5),
+                                        rs.getLong(6),
+                                        rs.getLong(7),
+                                        rs.getLong(8),
+                                        rs.getLong(9)),
+                        space,
+                        space,
+                        space,
+                        space,
+                        task,
+                        space,
+                        space,
+                        space,
+                        space);
+        boolean deleted = memberships == 0;
+        assertEquals(
+                deleted
+                        ? java.util.List.of(0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L)
+                        : java.util.List.of(1L, memberships, 2L, 1L, 1L, 1L, 1L, 1L, 1L),
+                counts);
     }
 
     @Test

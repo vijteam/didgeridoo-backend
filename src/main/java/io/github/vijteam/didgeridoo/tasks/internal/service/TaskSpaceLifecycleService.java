@@ -44,12 +44,21 @@ class TaskSpaceLifecycleService implements TaskSpaceLifecycle {
 
     @Override
     @Transactional(propagation = Propagation.MANDATORY)
-    public long clearAssignments(UUID spaceId, UUID userId, UUID actorId) {
-        if (spaceId == null || userId == null || actorId == null) {
-            throw new TaskValidationException("spaceId, userId and actorId are required");
+    public void lockTaskWrites(UUID spaceId) {
+        if (spaceId == null) {
+            throw new TaskValidationException("spaceId is required");
         }
         // Assignment writers share this lock and check membership after acquiring it.
         statuses.lockInitialForWrite(spaceId);
+    }
+
+    @Override
+    @Transactional(propagation = Propagation.MANDATORY)
+    public long clearAssignments(UUID spaceId, UUID userId, UUID actorId) {
+        if (userId == null || actorId == null) {
+            throw new TaskValidationException("userId and actorId are required");
+        }
+        lockTaskWrites(spaceId);
         var affected = tasks.findAllBySpaceIdAndAssigneeIdOrderById(spaceId, userId);
         var events = new ArrayList<TaskChange>(affected.size());
         for (var task : affected) {
@@ -67,10 +76,7 @@ class TaskSpaceLifecycleService implements TaskSpaceLifecycle {
     @Override
     @Transactional(propagation = Propagation.MANDATORY)
     public void deleteSpaceData(UUID spaceId) {
-        if (spaceId == null) {
-            throw new TaskValidationException("spaceId is required");
-        }
-        statuses.lockInitialForWrite(spaceId);
+        lockTaskWrites(spaceId);
         // PostgreSQL cascades task deletion to history. Statuses can then be deleted.
         tasks.deleteSpaceTasks(spaceId);
         tags.deleteSpaceTags(spaceId);
