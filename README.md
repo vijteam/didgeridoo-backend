@@ -6,7 +6,10 @@
 
 Сервер для команд, которые ведут задачи в отдельных рабочих пространствах. У задачи есть статус, исполнитель и история изменений. По ним можно узнать, кто сейчас отвечает за работу и когда она перешла на следующий этап. Проект в разработке.
 
-[`Java 25`](pom.xml) · [`Spring Boot`](pom.xml) · [`PostgreSQL 17`](compose.yaml) · [`Flyway`](src/main/resources/db/migration) · [`Docker Compose`](compose.yaml)
+[![Java 25](https://img.shields.io/badge/Java-25-5943BF?style=flat-square&logo=openjdk&logoColor=white&labelColor=392D5A)](pom.xml)
+[![Spring Boot](https://img.shields.io/badge/Spring_Boot-5943BF?style=flat-square&logo=springboot&logoColor=white&labelColor=392D5A)](pom.xml)
+[![PostgreSQL 17](https://img.shields.io/badge/PostgreSQL-17-5943BF?style=flat-square&logo=postgresql&logoColor=white&labelColor=392D5A)](compose.yaml)
+[![Docker Compose](https://img.shields.io/badge/Docker-Compose-5943BF?style=flat-square&logo=docker&logoColor=white&labelColor=392D5A)](compose.yaml)
 
 [Польза для команды](#value) · [Что доступно сейчас](#limits) · [Справочник разработчика](docs/development.md)
 
@@ -104,6 +107,12 @@ curl -i http://localhost:8080/api/v1/spaces/00000000-0000-0000-0000-000000000001
 | [workflows](src/main/java/io/github/vijteam/didgeridoo/workflows) | Создание пространства вместе с владельцем и начальными статусами |
 | [Миграции Flyway](src/main/resources/db/migration) | Схема PostgreSQL |
 | [Тесты](src/test) и [справочник разработчика](docs/development.md) | Проверки контроллеров и сервисов, запуск через Maven или IDE, форматирование и детали реализации |
+
+## Разработка и проверки
+
+[![Flyway](https://img.shields.io/badge/Flyway-5943BF?style=flat-square&logo=flyway&logoColor=white&labelColor=392D5A)](src/main/resources/db/migration)
+[![Testcontainers](https://img.shields.io/badge/Testcontainers-5943BF?style=flat-square&logo=testcontainers&logoColor=white&labelColor=392D5A)](src/test/java/io/github/vijteam/didgeridoo/tasks/internal/controller/TaskReadingHttpPersistenceTest.java)
+[![Build and Test · develop](https://github.com/vijteam/didgeridoo-backend/actions/workflows/ci.yml/badge.svg?branch=develop)](https://github.com/vijteam/didgeridoo-backend/actions/workflows/ci.yml?query=branch%3Adevelop)
 
 <a href="#quickstart"><img src="docs/brand/launch.svg" alt="Быстрый запуск" width="196" height="44"></a>
 <a href="#api"><img src="docs/brand/api.svg" alt="Пример API" width="164" height="44"></a>
