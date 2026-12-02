@@ -34,7 +34,9 @@ export interface Invitation {
 export interface TaskView {
   id: string;
   spaceId: string;
-  creatorId: string;
+  creatorId: string | null;
+  createdAt: string;
+  updatedAt: string;
   title: string;
   description: string | null;
   deadline: string | null;
@@ -51,6 +53,7 @@ export interface Analytics {
   statuses: { name: string; count: number }[];
 }
 export interface Change {
+  actorId: string | null;
   kind: string;
   createdAt: string;
   changedFields: Record<string, { old: unknown; new: unknown }>;
@@ -126,19 +129,44 @@ export async function write<T = void>(
     body: body === undefined ? undefined : JSON.stringify(body),
   });
 }
-export async function pages<T>(path: string): Promise<T[]> {
-  const result: T[] = [];
+export interface BoardColumn {
+  key: string;
+  name: string;
+  taskIds: string[];
+}
+export async function* batches<T>(path: string) {
+  let count = 0;
   for (let page = 0; ; page++) {
-    const batch = await read<Page<T>>(
+    const batch = await read<Page<T> & { columns?: BoardColumn[] }>(
       path +
         (path.includes("?") ? "&" : "?") +
         new URLSearchParams({ page: String(page), size: "50" }),
     );
     if (!Array.isArray(batch.items))
       throw new Error("Сервер вернул неизвестный формат списка.");
-    result.push(...batch.items);
-    if (!batch.items.length || result.length >= batch.totalElements)
-      return result;
+    yield batch;
+    count += batch.items.length;
+    if (!batch.items.length || count >= batch.totalElements) return;
   }
+}
+export async function pages<T>(path: string): Promise<T[]> {
+  const result: T[] = [];
+  for await (const batch of batches<T>(path)) result.push(...batch.items);
+  return result;
+}
+export async function board(path: string) {
+  const items: TaskView[] = [];
+  const columns = new Map<string, BoardColumn>();
+  for await (const batch of batches<TaskView>(path)) {
+    items.push(...batch.items);
+    if (!Array.isArray(batch.columns))
+      throw new Error("Сервер не передал колонки доски.");
+    for (const column of batch.columns) {
+      const current = columns.get(column.key);
+      if (current) current.taskIds.push(...column.taskIds);
+      else columns.set(column.key, { ...column, taskIds: [...column.taskIds] });
+    }
+  }
+  return { items, columns: [...columns.values()] };
 }
 export const segment = encodeURIComponent;

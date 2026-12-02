@@ -6,6 +6,8 @@ import {
   read,
   write,
   pages,
+  board,
+  type BoardColumn,
   segment,
   type SpaceSummary,
   type Status,
@@ -31,6 +33,9 @@ import {
   localTime,
 } from "./live-ui";
 
+import { periodBounds } from "./period";
+import { periodFields } from "./live-ui";
+
 const page = document.querySelector<HTMLElement>("#page")!;
 const side = document.querySelector<HTMLElement>("#side")!;
 const top = document.querySelector<HTMLElement>("#top")!;
@@ -47,7 +52,12 @@ let route = "Пространства",
 let view = "Доска",
   query = "",
   whoFilter = "",
-  tagFilter = "",
+  tagFilter: string[] = [],
+  deadlinePeriod = "",
+  deadlineStart = "",
+  deadlineEnd = "",
+  spaceSearch = "",
+  metricPeriod = "",
   sort = "",
   month = new Date(),
   selectedMember = "",
@@ -60,19 +70,50 @@ let self: { username: string; id?: string } | null = null,
 const base = () => "/spaces/" + segment(space!.id);
 const taskUrl = (t: TaskView) =>
   "/spaces/" + segment(t.spaceId) + "/tasks/" + segment(t.id);
-const memName = (id: string | null) =>
-  members.find((m) => m.userId === id)?.displayName || id || "Свободна";
-const myMember = () =>
-  members.find(
+interface SpaceData {
+  members: Member[];
+  statuses: Status[];
+  tags: Tag[];
+}
+const sourceData = new Map<string, SpaceData>();
+function scope(t?: TaskView): SpaceData {
+  if (!t || t.spaceId === space?.id) return { members, statuses, tags };
+  const source = sourceData.get(t.spaceId);
+  if (!source)
+    throw new Error("Нет данных исходного пространства. Обновите список.");
+  return source;
+}
+const memName = (id: string | null, t?: TaskView) =>
+  scope(t).members.find((m) => m.userId === id)?.displayName ||
+  id ||
+  "Свободна";
+const myMember = (t?: TaskView) =>
+  scope(t).members.find(
     (m) => (self?.id && m.userId === self.id) || m.username === self?.username,
   );
-const isOwner = () => myMember()?.role === "OWNER";
-const isWriter = () => ["OWNER", "MEMBER"].includes(myMember()?.role || "");
+const isOwner = (t?: TaskView) => myMember(t)?.role === "OWNER";
+const isWriter = (t?: TaskView) =>
+  ["OWNER", "MEMBER"].includes(myMember(t)?.role || "");
 const manages = (t: TaskView) =>
-  isOwner() || myMember()?.userId === t.creatorId;
+  isWriter(t) && (isOwner(t) || myMember(t)?.userId === t.creatorId);
 const canChange = (t: TaskView) =>
-  isWriter() &&
-  (manages(t) || !t.assigneeId || t.assigneeId === myMember()?.userId);
+  isWriter(t) &&
+  (manages(t) || !t.assigneeId || t.assigneeId === myMember(t)?.userId);
+const priorityNames: [string, string][] = [
+  ["LOW", "Низкий"],
+  ["MEDIUM", "Средний"],
+  ["HIGH", "Высокий"],
+  ["URGENT", "Срочный"],
+];
+const priorityLabel = (v: string) =>
+  priorityNames.find(([id]) => id === v)?.[1] || v;
+const timestamp = (v: string | null) =>
+  v
+    ? new Date(v).toLocaleString("ru", {
+        dateStyle: "short",
+        timeStyle: "short",
+      })
+    : "—";
 const nav = (action: string, label: string, id = "", active = false) =>
   button(action, label, id, "nav " + (active ? "active" : ""));
 function message(e: unknown) {
@@ -88,7 +129,7 @@ function modal(title: string, body: string) {
 function chrome() {
   side.innerHTML =
     brand +
-    ["Пространства", "Все задачи", "Приглашения", "Аккаунт"]
+    ["Пространства", "Все задачи", "Мои задачи", "Приглашения", "Аккаунт"]
       .map((r) => nav("route", r, r, route === r))
       .join("") +
     '<div class="section-label">Мои пространства</div>' +
@@ -141,7 +182,15 @@ async function context() {
   members = await pages<Member>(base() + "/memberships");
 }
 function reset() {
-  query = whoFilter = tagFilter = sort = selectedMember = from = to = "";
+  query = whoFilter = sort = selectedMember = from = to = "";
+  metricPeriod =
+    spaceSearch =
+    deadlinePeriod =
+    deadlineStart =
+    deadlineEnd =
+      "";
+  tagFilter = [];
+  sourceData.clear();
   tasks = [];
   tags = [];
   statuses = [];
@@ -161,14 +210,25 @@ async function show() {
   }
   if (route === "Пространства") {
     spaces = await pages<SpaceSummary>("/spaces");
+    const matches = spaceSearch
+      ? await pages<SpaceSummary>(
+          "/spaces?" + new URLSearchParams({ name: spaceSearch }),
+        )
+      : spaces;
     frame(
       heading(
         "Доступные пространства",
         button("new-space", "Создать пространство", "", "btn primary"),
       ) +
-        (spaces
+        form(
+          "space-search",
+          field("Название пространства", input("name", "search", spaceSearch)),
+          "Найти",
+        ) +
+        (matches
           .map((s) => panel(s.name, button("space", "Открыть", s.id)))
-          .join("") || empty("Пространств пока нет.")),
+          .join("") ||
+          empty(spaceSearch ? "Совпадений нет." : "Пространств пока нет.")),
     );
     return;
   }
@@ -177,7 +237,7 @@ async function show() {
     frame(invitations(inbox, false));
     return;
   }
-  if (route === "Все задачи") {
+  if (route === "Все задачи" || route === "Мои задачи") {
     await taskPage();
     return;
   }
@@ -200,7 +260,9 @@ async function show() {
           .map((m) =>
             panel(
               m.displayName + " · " + roleName(m.role),
-              isOwner() && m.userId !== myMember()?.userId
+              isOwner() &&
+                (m.userId !== myMember()?.userId ||
+                  members.filter((x) => x.role === "OWNER").length > 1)
                 ? button("member", "Управлять", m.userId)
                 : "",
             ),
@@ -215,25 +277,19 @@ async function show() {
     const options: [string, string][] = [
       ["", "Вся команда"],
       ...members
-        .filter((m) => isOwner() || m.userId === ownId)
+        .filter((m) => m.role !== "GUEST" && (isOwner() || m.userId === ownId))
         .map((m): [string, string] => [m.userId, m.displayName]),
     ];
+    if (!options.some(([id]) => id === selectedMember)) selectedMember = "";
     const filters = form(
       "metrics",
       field("Показатели", select("member", options, selectedMember)) +
-        field("С", input("from", "datetime-local", from)) +
-        field("До", input("to", "datetime-local", to)),
+        periodFields(metricPeriod, from, to),
       "Применить",
     );
     frame(heading("Аналитика") + filters + '<section id="metrics"></section>');
-    const range =
-      from && to
-        ? "?" +
-          new URLSearchParams({
-            from: new Date(from).toISOString(),
-            to: new Date(to).toISOString(),
-          })
-        : "";
+    const bounds = periodBounds(metricPeriod, from, to);
+    const range = bounds ? "?" + new URLSearchParams(bounds) : "";
     const m = await read<Analytics>(
       base() +
         (selectedMember ? "/memberships/" + segment(selectedMember) : "") +
@@ -244,6 +300,7 @@ async function show() {
       heading("Результат") +
       panel("Всего задач: " + m.total) +
       panel("Просрочено: " + m.overdue) +
+      heading("По статусам сейчас") +
       m.statuses.map((item) => panel(item.name, String(item.count))).join("");
     return;
   }
@@ -288,6 +345,7 @@ function invitations(items: Invitation[], outgoing: boolean) {
       .map((i) =>
         panel(
           i.spaceName +
+            (outgoing && i.inviteeId ? " · " + memName(i.inviteeId) : "") +
             " · " +
             roleName(i.role) +
             " · " +
@@ -316,6 +374,7 @@ async function catalogs() {
   statuses.sort((a, b) => a.position - b.position);
 }
 function taskCard(t: TaskView) {
+  const { statuses, tags } = scope(t);
   const stage = statuses.find((x) => x.id === t.statusId);
   const late =
     t.deadline &&
@@ -326,8 +385,13 @@ function taskCard(t: TaskView) {
     '<button class="task" data-action="task" data-id="' +
     html(t.id) +
     '" draggable="' +
-    Boolean(space && canChange(t)) +
+    canChange(t) +
     '">' +
+    (!space
+      ? '<span class="tag">' +
+        html(spaces.find((s) => s.id === t.spaceId)?.name) +
+        "</span> "
+      : "") +
     (t.tagIds || [])
       .map(
         (id) =>
@@ -343,7 +407,7 @@ function taskCard(t: TaskView) {
     '">' +
     html(dateLabel(t.deadline)) +
     "</span><span>" +
-    html(memName(t.assigneeId)) +
+    html(memName(t.assigneeId, t)) +
     "</span></div></button>"
   );
 }
@@ -378,49 +442,128 @@ function calendar() {
         "</div>",
     ).join("") +
     "</div>" +
-    heading("Без срока") +
-    tasks
-      .filter((t) => !t.deadline)
-      .map(taskCard)
-      .join("")
+    (tasks.some((t) => !t.deadline)
+      ? heading("Без срока") +
+        tasks
+          .filter((t) => !t.deadline)
+          .map(taskCard)
+          .join("")
+      : "")
   );
 }
-async function taskPage() {
+const lostAccess = (error: unknown) =>
+  error instanceof ApiError && (error.status === 403 || error.status === 404);
+async function loadSources() {
+  spaces = await pages<SpaceSummary>("/spaces");
+  sourceData.clear();
+  for (let i = 0; i < spaces.length; i += 4) {
+    await Promise.all(
+      spaces.slice(i, i + 4).map(async (s) => {
+        const prefix = "/spaces/" + segment(s.id);
+        try {
+          const [members, statuses, tags] = await Promise.all([
+            pages<Member>(prefix + "/memberships"),
+            read<Status[]>(prefix + "/statuses"),
+            read<Tag[]>(prefix + "/tags"),
+          ]);
+          sourceData.set(s.id, {
+            members,
+            statuses: statuses.sort((a, b) => a.position - b.position),
+            tags,
+          });
+        } catch (error) {
+          if (!lostAccess(error)) throw error;
+        }
+      }),
+    );
+  }
+}
+function lanes(columns: BoardColumn[]) {
+  const byId = new Map(tasks.map((t) => [t.id, t]));
+  return (
+    '<div class="board" style="--cols:' +
+    columns.length +
+    '">' +
+    columns
+      .map((c) => {
+        const group = c.taskIds
+          .map((id) => byId.get(id))
+          .filter((t): t is TaskView => !!t);
+        return (
+          '<section class="lane" data-stage="' +
+          html(c.key) +
+          '"><div class="lanehead">' +
+          html(c.name) +
+          "<span>" +
+          group.length +
+          "</span></div>" +
+          group.map(taskCard).join("") +
+          "</section>"
+        );
+      })
+      .join("") +
+    "</div>"
+  );
+}
+async function taskPage(retried = false) {
   if (space) await catalogs();
+  else await loadSources();
   const params = new URLSearchParams();
   if (query) params.set("q", query);
-  if (whoFilter) params.set("assigneeId", whoFilter);
-  if (tagFilter) params.set("tagId", tagFilter);
+  const mine = route === "Мои задачи";
+  const myId =
+    self?.id ||
+    [...sourceData.values()]
+      .flatMap((s) => s.members)
+      .find((m) => m.username === self?.username)?.userId;
+  const assignee = mine ? myId : whoFilter;
+  if (assignee) params.set("assigneeId", assignee);
+  if (tagFilter.length) params.set("tagIds", tagFilter.join(","));
+  if (deadlinePeriod === "RANGE") {
+    const bounds = periodBounds(deadlinePeriod, deadlineStart, deadlineEnd)!;
+    params.set("deadlineFrom", bounds.from);
+    params.set("deadlineUntil", bounds.to);
+  } else if (deadlinePeriod) {
+    params.set("deadlinePeriod", deadlinePeriod);
+    params.set("zoneId", Intl.DateTimeFormat().resolvedOptions().timeZone);
+  }
   if (sort) params.set("sort", sort);
   if (view === "Календарь") params.set("view", "CALENDAR");
-  tasks = await pages<TaskView>((space ? base() : "") + "/tasks?" + params);
+  if (view === "Доска" && !space) params.set("view", "KANBAN");
+  const url = (space ? base() : "") + "/tasks?" + params;
+  let columns: BoardColumn[] = [];
+  if (mine && !assignee) tasks = [];
+  else if (!space && view === "Доска") {
+    const data = await board(url);
+    tasks = data.items;
+    columns = data.columns;
+  } else {
+    tasks = await pages<TaskView>(url);
+    if (view === "Доска")
+      columns = statuses.map((s) => ({
+        key: s.id,
+        name: s.name,
+        taskIds: tasks.filter((t) => t.statusId === s.id).map((t) => t.id),
+      }));
+  }
+  if (!space) {
+    // The accessible set can change while tasks are read one page at a time.
+    const latest = await pages<SpaceSummary>("/spaces");
+    const allowed = new Set(latest.map((s) => s.id));
+    const changed =
+      latest.length !== spaces.length || spaces.some((s) => !allowed.has(s.id));
+    spaces = latest;
+    for (const id of sourceData.keys())
+      if (!allowed.has(id)) sourceData.delete(id);
+    if (changed && !retried) return taskPage(true);
+    tasks = tasks.filter((t) => sourceData.has(t.spaceId));
+  }
   let result = tasks.map(taskCard).join("") || empty("Задач пока нет.");
-  if (space && view === "Доска")
-    result =
-      '<div class="board" style="--cols:' +
-      statuses.length +
-      '">' +
-      statuses
-        .map((s) => {
-          const group = tasks.filter((t) => t.statusId === s.id);
-          return (
-            '<section class="lane" data-stage="' +
-            html(s.id) +
-            '"><div class="lanehead">' +
-            html(s.name) +
-            "<span>" +
-            group.length +
-            "</span></div>" +
-            group.map(taskCard).join("") +
-            "</section>"
-          );
-        })
-        .join("") +
-      "</div>";
+  if (view === "Доска" && columns.length) result = lanes(columns);
   if (view === "Календарь") result = calendar();
   const tools =
     '<div class="tools">' +
-    (space ? ["Доска", "Список", "Календарь"] : ["Список", "Календарь"])
+    ["Доска", "Список", "Календарь"]
       .map((v) => button("view", v, v, "tab " + (view === v ? "on" : "")))
       .join("") +
     button("filters", "Поиск и фильтры") +
@@ -437,6 +580,7 @@ async function taskPage() {
   );
 }
 function taskForm(t?: TaskView) {
+  const { tags, statuses, members } = scope(t);
   const tagFields = tags
     .map((x) =>
       field(
@@ -462,17 +606,30 @@ function taskForm(t?: TaskView) {
       ) +
       field(
         "Приоритет",
-        select(
-          "priority",
-          [
-            ["LOW", "Низкий"],
-            ["MEDIUM", "Средний"],
-            ["HIGH", "Высокий"],
-            ["URGENT", "Срочный"],
-          ],
-          t?.priority || "MEDIUM",
-        ),
+        select("priority", priorityNames, t?.priority || "MEDIUM"),
       ) +
+      (!t
+        ? field(
+            "Статус",
+            select(
+              "status",
+              statuses.map((s) => [s.id, s.name]),
+            ),
+          ) +
+          field(
+            "Исполнитель",
+            select("assignee", [
+              ["", "Свободна"],
+              ...members
+                .filter(
+                  (m) =>
+                    m.role !== "GUEST" &&
+                    (isOwner() || m.userId === myMember()?.userId),
+                )
+                .map((m): [string, string] => [m.userId, m.displayName]),
+            ]),
+          )
+        : "") +
       tagFields +
       (!t || manages(t)
         ? field(
@@ -486,16 +643,38 @@ function taskForm(t?: TaskView) {
     t?.id,
   );
 }
+const historyLabels: Record<string, string> = {
+  title: "Название",
+  description: "Описание",
+  deadline: "Срок",
+  priority: "Приоритет",
+  statusId: "Статус",
+  assigneeId: "Исполнитель",
+  creatorId: "Автор",
+  assigneeCanEdit: "Исполнитель может редактировать",
+  assignmentSource: "Назначение",
+};
+const historyField = (key: string) =>
+  key.startsWith("tags.") ? "Тег" : historyLabels[key] || key;
+function historyValue(key: string, value: unknown, t: TaskView) {
+  if (value == null) return "—";
+  if (typeof value === "boolean") return value ? "Да" : "Нет";
+  const v = String(value);
+  if (key === "statusId")
+    return scope(t).statuses.find((s) => s.id === v)?.name || v;
+  if (key === "assigneeId" || key === "creatorId") return memName(v, t);
+  if (key === "priority") return priorityLabel(v);
+  if (key === "deadline") return timestamp(v);
+  if (key === "assignmentSource")
+    return v === "SELF_CLAIM" ? "Взята самостоятельно" : "Назначена напрямую";
+  return v;
+}
 async function detail(id: string) {
   const row = tasks.find((t) => t.id === id);
   if (!row) return;
-  if (space?.id !== row.spaceId) {
-    space = await read<SpaceSummary>("/spaces/" + segment(row.spaceId));
-    route = "Задачи";
-    await show();
-  }
   const t = await read<TaskView>(taskUrl(row));
   tasks = tasks.map((x) => (x.id === id ? t : x));
+  const { statuses, members, tags } = scope(t);
   const changes = await pages<Change>(taskUrl(t) + "/changes");
   const status = canChange(t)
     ? form(
@@ -513,7 +692,7 @@ async function detail(id: string) {
       )
     : panel("Статус", html(statuses.find((s) => s.id === t.statusId)?.name));
   const manage = manages(t);
-  const assignment = manage
+  const assignment = isOwner(t)
     ? form(
         "assignment",
         field(
@@ -538,17 +717,45 @@ async function detail(id: string) {
     "<p>" +
       html(t.description) +
       "</p>" +
-      panel("Срок", html(dateLabel(t.deadline))) +
-      panel("Исполнитель", html(memName(t.assigneeId))) +
+      panel(
+        "Пространство",
+        html(spaces.find((s) => s.id === t.spaceId)?.name),
+      ) +
+      panel(
+        "Автор",
+        html(t.creatorId ? memName(t.creatorId, t) : "Удалённый пользователь"),
+      ) +
+      panel("Приоритет", html(priorityLabel(t.priority))) +
+      panel(
+        "Теги",
+        html(
+          t.tagIds
+            ?.map((id) => tags.find((tag) => tag.id === id)?.name || id)
+            .join(", ") || "Без тегов",
+        ),
+      ) +
+      panel("Срок", html(t.deadline ? timestamp(t.deadline) : "Без срока")) +
+      panel("Создана", html(timestamp(t.createdAt))) +
+      panel("Обновлена", html(timestamp(t.updatedAt))) +
+      panel("Исполнитель", html(memName(t.assigneeId, t))) +
+      (t.assignmentSource
+        ? panel(
+            "Назначение",
+            t.assignmentSource === "SELF_CLAIM"
+              ? "Взята самостоятельно"
+              : "Назначена напрямую",
+          )
+        : "") +
       status +
       assignment +
-      (isWriter() && !t.assigneeId ? button("claim", "Взять себе", id) : "") +
-      (t.assigneeId === myMember()?.userId &&
+      (isWriter(t) && !t.assigneeId ? button("claim", "Взять себе", id) : "") +
+      (isWriter(t) &&
+      t.assigneeId === myMember(t)?.userId &&
       t.assignmentSource === "SELF_CLAIM"
         ? button("release", "Вернуть задачу", id)
         : "") +
       (manage ||
-      (isWriter() && t.assigneeCanEdit && t.assigneeId === myMember()?.userId)
+      (isWriter(t) && t.assigneeCanEdit && t.assigneeId === myMember(t)?.userId)
         ? button("edit-task", "Редактировать", id)
         : "") +
       (manage ? button("delete-task", "Удалить", id, "btn danger") : "") +
@@ -558,16 +765,24 @@ async function detail(id: string) {
       changes
         .map((c) =>
           panel(
-            dateLabel(c.createdAt) + " · " + c.kind,
+            timestamp(c.createdAt) +
+              " · " +
+              (c.actorId ? memName(c.actorId, t) : "Автор недоступен") +
+              " · " +
+              (c.kind === "CREATED"
+                ? "Создание"
+                : c.kind === "UPDATED"
+                  ? "Изменение"
+                  : c.kind),
             html(
               Object.entries(c.changedFields)
                 .map(
                   ([k, v]) =>
-                    k +
-                    ": " +
-                    JSON.stringify(v.old) +
+                    historyField(k) +
+                    " · " +
+                    historyValue(k, v.old, t) +
                     " → " +
-                    JSON.stringify(v.new),
+                    historyValue(k, v.new, t),
                 )
                 .join(", "),
             ),
@@ -626,39 +841,47 @@ async function action(key: string, id: string) {
       month = new Date(month.getFullYear(), month.getMonth() + Number(id), 1);
       await show();
       return;
-    case "filters":
+    case "filters": {
+      const sources = space ? [[space.id, scope()] as const] : [...sourceData];
+      const people = new Map(
+        sources.flatMap(([, s]) =>
+          s.members
+            .filter((m) => m.role !== "GUEST")
+            .map((m) => [m.userId, m.displayName] as const),
+        ),
+      );
+      const choices = sources.flatMap(([id, s]) =>
+        s.tags.map((tag) => {
+          const name = space
+            ? tag.name
+            : (spaces.find((s) => s.id === id)?.name || "") + " · " + tag.name;
+          return field(
+            name,
+            '<input type="checkbox" name="tag" value="' +
+              html(tag.id) +
+              '"' +
+              (tagFilter.includes(tag.id) ? " checked" : "") +
+              ">",
+          );
+        }),
+      );
       modal(
         "Поиск и фильтры",
         form(
           "filters",
           field("Название или описание", input("query", "search", query)) +
-            (space
-              ? field(
+            (route === "Мои задачи"
+              ? ""
+              : field(
                   "Исполнитель",
-                  select(
-                    "who",
-                    [
-                      ["", "Все"],
-                      ...members.map((m): [string, string] => [
-                        m.userId,
-                        m.displayName,
-                      ]),
-                    ],
-                    whoFilter,
-                  ),
-                ) +
-                field(
-                  "Тег",
-                  select(
-                    "tag",
-                    [
-                      ["", "Все"],
-                      ...tags.map((t): [string, string] => [t.id, t.name]),
-                    ],
-                    tagFilter,
-                  ),
-                )
+                  select("who", [["", "Все"], ...people], whoFilter),
+                )) +
+            (choices.length
+              ? "<fieldset><legend>Теги</legend>" +
+                choices.join("") +
+                "</fieldset>"
               : "") +
+            periodFields(deadlinePeriod, deadlineStart, deadlineEnd) +
             field(
               "Сортировка",
               select(
@@ -675,6 +898,7 @@ async function action(key: string, id: string) {
         ),
       );
       return;
+    }
     case "new-space":
     case "rename":
       modal(
@@ -699,16 +923,33 @@ async function action(key: string, id: string) {
       if (task) modal("Редактировать задачу", taskForm(task));
       return;
     case "release":
-    case "claim":
-      if (task)
-        await reloadAfter(
-          write(
-            taskUrl(task) + "/claim",
-            key === "claim" ? "POST" : "DELETE",
-            key === "claim" ? {} : undefined,
-          ),
+    case "claim": {
+      if (!task) return;
+      try {
+        await write(
+          taskUrl(task) + "/claim",
+          key === "claim" ? "POST" : "DELETE",
+          key === "claim" ? {} : undefined,
         );
+      } catch (error) {
+        if (!(
+          error instanceof ApiError &&
+          error.status === 409 &&
+          key === "claim"
+        ))
+          throw error;
+        await detail(id);
+        const latest = tasks.find((t) => t.id === id);
+        if (!latest?.assigneeId) throw error;
+        throw new Error(
+          "Задачу уже взял другой участник · " +
+            memName(latest.assigneeId, latest),
+        );
+      }
+      dialog.close();
+      await show();
       return;
+    }
     case "delete-task":
       if (task && checked("Удалить задачу «" + task.title + "» и её историю?"))
         await reloadAfter(write(taskUrl(task) + "?confirm=true", "DELETE"));
@@ -743,7 +984,10 @@ async function action(key: string, id: string) {
           field("Роль", select("role", roleOptions, m.role)),
           "Сохранить",
           id,
-        ) + button("exclude", "Исключить", id, "btn danger"),
+        ) +
+          (id !== myMember()?.userId
+            ? button("exclude", "Исключить", id, "btn danger")
+            : ""),
       );
       return;
     }
@@ -788,7 +1032,17 @@ async function action(key: string, id: string) {
       const impact = await read<{ affectedCount: number }>(
         path + "/deletion-impact",
       );
-      if (checked("Удалить? Затронуто задач: " + impact.affectedCount))
+      const effect =
+        kind === "statuses"
+          ? "Задачи перейдут в «" +
+            statuses.find((s) => s.kind === "INITIAL")?.name +
+            "»."
+          : "Тег будет снят с задач.";
+      if (
+        checked(
+          "Удалить? Затронуто задач: " + impact.affectedCount + ". " + effect,
+        )
+      )
         await reloadAfter(
           write(path + "?affectedCount=" + impact.affectedCount, "DELETE"),
         );
@@ -808,26 +1062,31 @@ async function action(key: string, id: string) {
       const successors = members.filter(
         (m) => m.role === "MEMBER" && m.userId !== myMember()?.userId,
       );
+      const lastOwner =
+        isOwner() && members.filter((m) => m.role === "OWNER").length === 1;
+      let decision =
+        "<p>После выхода ваши задачи останутся в пространстве без исполнителя.</p>";
+      if (lastOwner && successors.length) {
+        decision = field(
+          "После выхода",
+          select("next", [
+            ["", "Выберите действие"],
+            ...successors.map((m): [string, string] => [
+              m.userId,
+              "Передать владение · " + m.displayName,
+            ]),
+            ["delete", "Удалить пространство и все его задачи"],
+          ]),
+        );
+      } else if (lastOwner) {
+        decision = field(
+          "Я понимаю, что пространство и все его задачи будут удалены",
+          '<input type="checkbox" name="autoDelete" required>',
+        );
+      }
       modal(
         "Выход из пространства",
-        form(
-          "leave",
-          field(
-            "Преемник",
-            select("next", [
-              ["", "Без передачи"],
-              ...successors.map((m): [string, string] => [
-                m.userId,
-                m.displayName,
-              ]),
-            ]),
-          ) +
-            field(
-              "Разрешить удаление пространства, если оно останется без владельца",
-              '<input type="checkbox" name="delete">',
-            ),
-          "Покинуть пространство",
-        ),
+        form("leave", decision, "Покинуть пространство"),
       );
       return;
     }
@@ -895,6 +1154,10 @@ async function submit(f: HTMLFormElement) {
         signedOut();
       }
       return;
+    case "space-search":
+      spaceSearch = g("name").trim();
+      await show();
+      return;
     case "new-space": {
       const s = await write<SpaceSummary>(
         "/spaces",
@@ -922,6 +1185,12 @@ async function submit(f: HTMLFormElement) {
         description: g("description") || null,
         deadline: deadline ? new Date(deadline).toISOString() : null,
         priority: g("priority"),
+        ...(!task
+          ? {
+              statusId: g("status") || undefined,
+              assigneeId: g("assignee") || undefined,
+            }
+          : {}),
         tagIds: data.getAll("tag").map(String),
         ...(!task || manages(task)
           ? { assigneeCanEdit: data.has("edit") }
@@ -963,13 +1232,8 @@ async function submit(f: HTMLFormElement) {
       );
       return;
     case "metrics": {
-      if (
-        Boolean(g("from")) !== Boolean(g("to")) ||
-        (g("from") && g("from") >= g("to"))
-      )
-        throw new Error(
-          "Укажите обе границы периода в хронологическом порядке.",
-        );
+      periodBounds(g("period"), g("from"), g("to"));
+      metricPeriod = g("period");
       from = g("from");
       to = g("to");
       selectedMember = g("member");
@@ -977,9 +1241,13 @@ async function submit(f: HTMLFormElement) {
       return;
     }
     case "filters":
-      query = g("query");
+      periodBounds(g("period"), g("from"), g("to"));
+      deadlinePeriod = g("period");
+      deadlineStart = g("from");
+      deadlineEnd = g("to");
+      query = g("query").trim();
       whoFilter = g("who");
-      tagFilter = g("tag");
+      tagFilter = data.getAll("tag").map(String);
       sort = g("sort");
       dialog.close();
       await show();
@@ -1012,15 +1280,25 @@ async function submit(f: HTMLFormElement) {
       return;
     }
     case "leave": {
-      const allow = data.has("delete");
-      if (!checked("Подтвердить выход из пространства?")) return;
+      const next = g("next");
+      if (data.has("next") && !next)
+        throw new Error("Выберите преемника или удаление пространства.");
+      const remove = next === "delete" || data.has("autoDelete");
+      if (
+        !checked(
+          remove
+            ? "Удалить пространство вместе со всеми задачами и историей?"
+            : "Подтвердить выход из пространства?",
+        )
+      )
+        return;
       await write(
         base() + "/departures",
         "POST",
         {
-          successorId: g("next") || undefined,
-          deleteSpace: allow && !g("next"),
-          allowAutomaticDeletion: allow,
+          successorId: next && next !== "delete" ? next : undefined,
+          deleteSpace: next === "delete",
+          allowAutomaticDeletion: data.has("autoDelete"),
         },
         requestKey(f),
       );
@@ -1039,7 +1317,27 @@ async function run(fn: () => Promise<void>) {
   try {
     await fn();
   } catch (e) {
-    if (e instanceof ApiError && e.status === 401) signedOut();
+    if (e instanceof ApiError && e.status === 401) {
+      signedOut();
+      notice(message(e));
+      return;
+    }
+    if (lostAccess(e) && self) {
+      dialog.close();
+      content.replaceChildren();
+      spaces = [];
+      setRoute("Пространства");
+      frame(empty("Обновляем доступные пространства…"));
+      try {
+        await show();
+      } catch (recovery) {
+        if (recovery instanceof ApiError && recovery.status === 401)
+          signedOut();
+        else frame(empty("Не удалось загрузить доступные пространства."));
+      }
+      notice(message(e));
+      return;
+    }
     if (dialog.open) {
       let error = content.querySelector<HTMLElement>("[role=alert]");
       if (!error) {
@@ -1122,9 +1420,19 @@ page.addEventListener("drop", (e) => {
     e.target instanceof Element
       ? e.target.closest<HTMLElement>("[data-stage]")?.dataset.stage
       : null;
-  if (t && status && t.statusId !== status && canChange(t))
+  if (!t || !status || !canChange(t)) return;
+  const stages = scope(t).statuses;
+  const current = stages.find((s) => s.id === t.statusId);
+  if (!current) return;
+  if (!space && (current.kind === "FINAL" ? "DONE" : "OPEN") === status) return;
+  const destination = space
+    ? stages.find((s) => s.id === status)
+    : stages.find((s) => s.kind === (status === "DONE" ? "FINAL" : "INITIAL"));
+  if (destination && destination.id !== t.statusId)
     void run(() =>
-      reloadAfter(write(taskUrl(t) + "/status", "PUT", { statusId: status })),
+      reloadAfter(
+        write(taskUrl(t) + "/status", "PUT", { statusId: destination.id }),
+      ),
     );
 });
 void run(start);

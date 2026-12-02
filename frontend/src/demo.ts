@@ -1,4 +1,6 @@
 import "./styles.css";
+import { periodBounds } from "./period";
+import { periodFields } from "./live-ui";
 import mascotUrl from "./assets/didi.webp";
 import {
   space,
@@ -27,7 +29,7 @@ const roleNames: Record<string, string> = {
   member: "Участник",
   guest: "Гость",
 };
-const priorityNames = ["Низкий", "Средний", "Высокий"];
+const priorityNames = ["Низкий", "Средний", "Высокий", "Срочный"];
 function nice(s: string) {
   return s
     ? new Date(s + "T12:00:00").toLocaleDateString("ru", {
@@ -48,7 +50,10 @@ let route = "space",
   view = "board",
   q = "",
   assigned = "",
-  tagFilter = "",
+  tagFilter: string[] = [],
+  metricPeriod = "",
+  metricFrom = "",
+  metricTo = "",
   when = "",
   sort = "",
   month = new Date(new Date().getFullYear(), new Date().getMonth(), 1);
@@ -151,7 +156,9 @@ function go(r: string, id?: string) {
   close();
   route = r;
   if (id) sid = id;
-  q = assigned = tagFilter = when = sort = fromDate = toDate = "";
+  metricPeriod = metricFrom = metricTo = "";
+  q = assigned = when = sort = fromDate = toDate = "";
+  tagFilter = [];
   document.body.classList.remove("menu");
   render();
   window.scrollTo(0, 0);
@@ -305,7 +312,7 @@ function filtered(tasks = scopeTasks()) {
     (t) =>
       (t.title + " " + t.desc).toLowerCase().includes(q.toLowerCase()) &&
       (!assigned || (t.who || "-") === assigned) &&
-      (!tagFilter || t.tags.includes(tagFilter)) &&
+      tagFilter.every((tag) => t.tags.includes(tag)) &&
       (!when ||
         (when === "today"
           ? t.due === offset(0)
@@ -356,7 +363,7 @@ function taskArea() {
         "filters",
         icon("filters") +
           "Фильтры" +
-          ([assigned, tagFilter, when, sort].some(Boolean) ? " •" : ""),
+          ([assigned, tagFilter.length, when, sort].some(Boolean) ? " •" : ""),
       ) +
       '</div><div id="results"></div>',
   );
@@ -406,7 +413,7 @@ function results() {
   }
   if (
     !rows.length &&
-    ([q, assigned, tagFilter, when].some(Boolean) || route === "mine")
+    ([q, assigned, tagFilter.length, when].some(Boolean) || route === "mine")
   ) {
     r.innerHTML =
       '<p class="empty">' +
@@ -849,14 +856,20 @@ function filterDialog() {
           assigned,
         ),
       ) +
-        field(
-          "Тег",
-          select(
-            "tag",
-            [["", "Любой"], ...[...new Set(tasks.flatMap((t) => t.tags))]],
-            tagFilter,
-          ),
-        ) +
+        "<fieldset><legend>Теги</legend>" +
+        [...new Set(tasks.flatMap((t) => t.tags))]
+          .map((tag) =>
+            field(
+              esc(tag),
+              input(
+                "tag",
+                tag,
+                'type="checkbox" ' + (tagFilter.includes(tag) ? "checked" : ""),
+              ),
+            ),
+          )
+          .join("") +
+        "</fieldset>" +
         field(
           "Срок",
           select(
@@ -994,9 +1007,20 @@ function statsPage(s: Space, person = "") {
       ? ["me"]
       : [];
   const rows = db.tasks.filter(
-      (t) => t.sid === sid && (!person || t.who === person),
-    ),
-    done = rows.filter((t) => t.status === s.stages.at(-1)).length;
+    (t) => t.sid === sid && (!person || t.who === person),
+  );
+  const bounds = periodBounds(metricPeriod, metricFrom, metricTo);
+  const within = (value: number) =>
+    !bounds ||
+    (value >= Date.parse(bounds.from) && value < Date.parse(bounds.to));
+  const created = rows.filter((t) => within(t.history.at(-1)?.at ?? 0));
+  const overdue = rows.filter(
+    (t) =>
+      t.due &&
+      t.due < offset(0) &&
+      t.status !== s.stages.at(-1) &&
+      within(new Date(t.due + "T00:00:00").getTime()),
+  );
   add(
     '<div class="bar"><h2>Сейчас в пространстве</h2>' +
       (ids.length
@@ -1007,15 +1031,18 @@ function statsPage(s: Space, person = "") {
             'id="statperson" style="width:auto"',
           )
         : "") +
-      '</div><div class="stats">' +
+      "</div>" +
+      form(
+        "metrics",
+        periodFields(metricPeriod, metricFrom, metricTo) + submit("Применить"),
+      ) +
+      '<div class="stats">' +
       [
-        ["Всего задач", rows.length],
-        ["Завершено", done],
+        ["Всего задач", created.length],
+        ["Просрочено", overdue.length],
         [
-          "Просрочено",
-          rows.filter(
-            (t) => t.due && t.due < offset(0) && t.status !== s.stages.at(-1),
-          ).length,
+          "Завершено сейчас",
+          rows.filter((t) => t.status === s.stages.at(-1)).length,
         ],
       ]
         .map(
@@ -1023,7 +1050,7 @@ function statsPage(s: Space, person = "") {
             '<div class="panel">' + label + "<strong>" + n + "</strong></div>",
         )
         .join("") +
-      '</div><h3 class="spacer">По статусам</h3>' +
+      '</div><h3 class="spacer">По статусам сейчас</h3>' +
       s.stages
         .map((st) => {
           const n = rows.filter((t) => t.status === st).length;
@@ -1348,7 +1375,8 @@ document.addEventListener("click", (event) => {
       results();
       break;
     case "clear":
-      q = assigned = tagFilter = when = sort = fromDate = toDate = "";
+      q = assigned = when = sort = fromDate = toDate = "";
+      tagFilter = [];
       render();
       break;
     case "filters":
@@ -1761,13 +1789,31 @@ document.addEventListener("submit", async (e) => {
     a = f.dataset.form,
     id = f.dataset.id || "",
     s = S(sid);
+  if (a === "metrics") {
+    try {
+      periodBounds(g("period"), g("from"), g("to"));
+    } catch (error) {
+      return fieldError(
+        f,
+        "to",
+        error instanceof Error ? error.message : "Проверьте даты",
+      );
+    }
+    metricPeriod = g("period");
+    metricFrom = g("from");
+    metricTo = g("to");
+    render(
+      document.querySelector<HTMLSelectElement>("#statperson")?.value || "",
+    );
+    return;
+  }
   if (a === "filters") {
     if (g("when") === "range" && g("to") && g("from") > g("to"))
       return fieldError(f, "to", "Конец интервала раньше начала");
     fromDate = g("from");
     toDate = g("to");
     assigned = g("assigned");
-    tagFilter = g("tag");
+    tagFilter = data.getAll("tag").map(String);
     when = g("when");
     sort = g("sort");
     close();

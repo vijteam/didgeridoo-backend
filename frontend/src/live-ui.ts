@@ -1,3 +1,4 @@
+import { periods } from "./period";
 export const html = (value: unknown) =>
   String(value ?? "").replace(
     /[&<>"']/g,
@@ -84,3 +85,22 @@ export function localTime(iso: string | null) {
     .toISOString()
     .slice(0, 16);
 }
+
+export function periodFields(period: string, from: string, to: string) {
+  return (
+    field("Период", select("period", periods, period)) +
+    "<div data-period-dates" +
+    (period === "RANGE" ? "" : " hidden") +
+    ">" +
+    field("С", input("from", "date", from)) +
+    field("По включительно", input("to", "date", to)) +
+    "</div>"
+  );
+}
+document.addEventListener("change", (event) => {
+  const el = event.target;
+  if (el instanceof HTMLSelectElement && el.name === "period") {
+    const dates = el.form?.querySelector<HTMLElement>("[data-period-dates]");
+    if (dates) dates.hidden = el.value !== "RANGE";
+  }
+});
