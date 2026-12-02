@@ -7,6 +7,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 import io.github.vijteam.didgeridoo.spaces.api.SpaceAccess;
+import io.github.vijteam.didgeridoo.spaces.api.SpaceMembershipLifecycle;
 import io.github.vijteam.didgeridoo.spaces.api.SpaceRole;
 import io.github.vijteam.didgeridoo.tasks.internal.service.TaskSpaceAccess;
 
@@ -19,7 +20,8 @@ import java.util.UUID;
 
 class TaskSpaceAccessAdapterTest {
     private final SpaceAccess spaces = mock(SpaceAccess.class);
-    private final TaskSpaceAccessAdapter adapter = new TaskSpaceAccessAdapter(spaces);
+    private final TaskSpaceAccessAdapter adapter =
+            new TaskSpaceAccessAdapter(spaces, mock(SpaceMembershipLifecycle.class));
     private final UUID space = UUID.randomUUID();
     private final UUID actor = UUID.randomUUID();
 

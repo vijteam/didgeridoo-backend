@@ -21,18 +21,26 @@ class TaskMembership {
         if (spaceId == null || actorId == null) {
             throw new TaskValidationException("spaceId and actorId are required");
         }
+        var role = access().roleOf(spaceId, actorId);
+        if (role == null) {
+            throw new TaskAccessException(
+                    TaskAccessException.Reason.NOT_MEMBER, "Space membership is required");
+        }
+        return role;
+    }
+
+    void lockSpace(UUID spaceId) {
+        access().lockSpace(spaceId);
+    }
+
+    private TaskSpaceAccess access() {
         var membership = access.getIfAvailable();
         if (membership == null) {
             throw new TaskDependencyException(
                     TaskDependencyException.Reason.SPACES_UNAVAILABLE,
                     "Spaces access adapter is not configured");
         }
-        var role = membership.roleOf(spaceId, actorId);
-        if (role == null) {
-            throw new TaskAccessException(
-                    TaskAccessException.Reason.NOT_MEMBER, "Space membership is required");
-        }
-        return role;
+        return membership;
     }
 
     void requireOwner(UUID spaceId, UUID actorId) {

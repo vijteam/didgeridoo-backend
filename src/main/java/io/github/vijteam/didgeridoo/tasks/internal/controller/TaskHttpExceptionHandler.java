@@ -19,6 +19,7 @@ import org.springframework.web.method.annotation.MethodArgumentTypeMismatchExcep
         assignableTypes = {
             TaskReadingController.class,
             TaskWritingController.class,
+            TaskCatalogController.class,
             TaskClaimController.class
         })
 public class TaskHttpExceptionHandler extends GlobalExceptionHandler {

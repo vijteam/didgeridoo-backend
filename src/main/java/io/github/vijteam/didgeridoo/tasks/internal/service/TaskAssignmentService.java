@@ -28,16 +28,19 @@ public class TaskAssignmentService {
     private final TaskChangeRepository changes;
     private final TaskStatusRepository statuses;
     private final ObjectProvider<TaskSpaceAccess> access;
+    private final TaskSnapshots snapshots;
 
     public TaskAssignmentService(
             TaskRepository tasks,
             TaskChangeRepository changes,
             TaskStatusRepository statuses,
-            ObjectProvider<TaskSpaceAccess> access) {
+            ObjectProvider<TaskSpaceAccess> access,
+            TaskSnapshots snapshots) {
         this.tasks = tasks;
         this.changes = changes;
         this.statuses = statuses;
         this.access = access;
+        this.snapshots = snapshots;
     }
 
     /** Trusted caller supplies the authenticated actor; no client role is accepted. */
@@ -56,7 +59,7 @@ public class TaskAssignmentService {
         TaskSpaceAccess.Role role = requireWriter(spaceId, actorId, taskId);
         Task task = lockedTask(spaceId, taskId);
         if (task.getAssigneeId() == null) {
-            return TaskView.from(task);
+            return snapshots.view(task);
         }
         if (role != TaskSpaceAccess.Role.OWNER
                 && !(actorId.equals(task.getAssigneeId())
@@ -96,8 +99,10 @@ public class TaskAssignmentService {
         if (spaceId == null || actorId == null || taskId == null) {
             throw new TaskValidationException("Identifiers are required");
         }
+        TaskSpaceAccess membership = membership();
+        membership.lockSpace(spaceId);
         statuses.lockInitialForRead(spaceId);
-        TaskSpaceAccess.Role role = membership().roleOf(spaceId, actorId);
+        TaskSpaceAccess.Role role = membership.roleOf(spaceId, actorId);
         if (role == null) {
             throw new TaskAccessException(
                     TaskAccessException.Reason.NOT_MEMBER, "Space membership is required");
@@ -129,6 +134,6 @@ public class TaskAssignmentService {
             tasks.saveAndFlush(task);
             changes.saveAndFlush(change);
         }
-        return TaskView.from(task);
+        return snapshots.view(task);
     }
 }

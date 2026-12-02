@@ -12,6 +12,7 @@ import io.github.vijteam.didgeridoo.tasks.internal.repository.TaskRepository;
 import io.github.vijteam.didgeridoo.tasks.internal.repository.TaskStatusRepository;
 
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.ArrayList;
@@ -40,7 +41,7 @@ public class TaskStatusManagementService {
         this.membership = membership;
     }
 
-    @Transactional(readOnly = true)
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public List<TaskStatusView> list(UUID spaceId, UUID actorId) {
         membership.requireMember(spaceId, actorId);
         return views(statuses.findAllBySpaceIdOrderByPositionAsc(spaceId));
@@ -102,7 +103,7 @@ public class TaskStatusManagementService {
         return views(ordered);
     }
 
-    @Transactional(readOnly = true)
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public long deletionImpact(UUID spaceId, UUID actorId, UUID statusId) {
         membership.requireOwner(spaceId, actorId);
         requireIntermediate(find(spaceId, statusId));
@@ -139,6 +140,7 @@ public class TaskStatusManagementService {
         if (spaceId == null || actorId == null) {
             throw new TaskValidationException("spaceId and actorId are required");
         }
+        membership.lockSpace(spaceId);
         var initial = statuses.lockInitialForWrite(spaceId);
         membership.requireOwner(spaceId, actorId);
         return initial.orElseThrow(

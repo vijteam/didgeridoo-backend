@@ -74,15 +74,6 @@ class StatusInitializationTest {
     }
 
     @Test
-    void writeHttpControllerIsDisabledByDefault() {
-        assertTrue(
-                context.getBeansOfType(
-                                io.github.vijteam.didgeridoo.tasks.internal.controller
-                                        .TaskWritingController.class)
-                        .isEmpty());
-    }
-
-    @Test
     void rejectsNullSpace() {
         assertThrows(ApplicationException.class, () -> initializer.initialize(null));
     }

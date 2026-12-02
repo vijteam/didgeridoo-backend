@@ -7,6 +7,8 @@ import io.github.vijteam.didgeridoo.tasks.internal.model.Task;
 import io.github.vijteam.didgeridoo.tasks.internal.model.TaskPriority;
 
 import java.time.Instant;
+import java.util.List;
+import java.util.UUID;
 
 /** Internal command, not a JSON DTO: null field means omitted; Field.of(null) means clear. */
 public record TaskPatch(
@@ -14,18 +16,32 @@ public record TaskPatch(
         Field<String> description,
         Field<Instant> deadline,
         Field<TaskPriority> priority,
-        Field<Boolean> assigneeCanEdit) {
+        Field<Boolean> assigneeCanEdit,
+        List<UUID> tagIds) {
+    public TaskPatch(
+            Field<String> title,
+            Field<String> description,
+            Field<Instant> deadline,
+            Field<TaskPriority> priority,
+            Field<Boolean> assigneeCanEdit) {
+        this(title, description, deadline, priority, assigneeCanEdit, null);
+    }
+
     public TaskPatch {
         if (title == null
                 && description == null
                 && deadline == null
                 && priority == null
-                && assigneeCanEdit == null) {
+                && assigneeCanEdit == null
+                && tagIds == null) {
             throw new TaskValidationException("At least one field is required");
         }
         requireNonNullValue(title, "title");
         requireNonNullValue(priority, "priority");
         requireNonNullValue(assigneeCanEdit, "assigneeCanEdit");
+        if (tagIds != null) {
+            tagIds = List.copyOf(tagIds);
+        }
     }
 
     private static void requireNonNullValue(Field<?> field, String name) {
