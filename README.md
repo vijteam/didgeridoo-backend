@@ -1,105 +1,68 @@
-# Didgeridoo
+<a name="top"></a>
 
-Система управления задачами для персональной и командной работы.
+![Пространство «Мастерская» во фронтенде Didgeridoo с маскотом Диди](docs/brand/cover.png)
 
-Didgeridoo позволяет организовывать задачи в независимых пространствах, распределять их между участниками, отслеживать выполнение и анализировать результаты работы.
+# Didgeridoo Backend
 
-**Статус проекта:** в разработке.
+Сервер для команд, которые ведут задачи в отдельных рабочих пространствах. У задачи есть статус, исполнитель и история изменений. По ним можно узнать, кто сейчас отвечает за работу и когда она перешла на следующий этап. Проект в разработке.
 
-## Технологии
+[![Java 25](docs/badges/java-25.svg)](pom.xml)
+[![Spring Boot](docs/badges/spring-boot.svg)](pom.xml)
+[![Web MVC](docs/badges/web-mvc.svg)](src/main/java/io/github/vijteam/didgeridoo/tasks/internal/controller/TaskReadingController.java)
+[![Spring Modulith](docs/badges/spring-modulith.svg)](src/test/java/io/github/vijteam/didgeridoo/ModularityTest.java)
+[![Spring Security](docs/badges/spring-security.svg)](src/main/java/io/github/vijteam/didgeridoo/workflows/internal/controller/SpaceSessionSecurity.java)
 
-- Java 25
-- Spring Boot
-- Spring Web MVC
-- Spring Data JPA / Hibernate
-- Jakarta Bean Validation
-- PostgreSQL
-- Flyway
-- OpenAPI 3.1
-- Maven
-- Docker Compose
-- Testcontainers
+[![PostgreSQL 17](docs/badges/postgresql-17.svg)](compose.yaml)
+[![Spring Data JPA](docs/badges/spring-data-jpa.svg)](src/main/java/io/github/vijteam/didgeridoo/tasks/internal/repository/TaskRepository.java)
+[![Flyway](docs/badges/flyway.svg)](src/main/resources/db/migration)
+[![JDBC](docs/badges/jdbc.svg)](src/main/java/io/github/vijteam/didgeridoo/workflows/internal/repository/JdbcSpaceCreationRequests.java)
+[![Транзакции](docs/badges/transactions.svg)](src/main/java/io/github/vijteam/didgeridoo/workflows/internal/service/SpaceCreationWorkflow.java)
 
-## Локальный запуск
+[![REST API](docs/badges/rest-api.svg)](#api)
+[![CSRF](docs/badges/csrf.svg)](src/main/java/io/github/vijteam/didgeridoo/workflows/internal/controller/SpaceSessionSecurity.java)
+[![JSON](docs/badges/json.svg)](src/test/java/io/github/vijteam/didgeridoo/tasks/internal/controller/TaskRequestParserTest.java)
+[![История задач](docs/badges/task-history.svg)](src/main/java/io/github/vijteam/didgeridoo/tasks/internal/service/TaskHistoryService.java)
+[![Теги задач](docs/badges/task-tags.svg)](src/test/java/io/github/vijteam/didgeridoo/tasks/internal/service/TaskTagTest.java)
 
-### Подготовка
+[![Docker Compose](docs/badges/docker-compose.svg)](compose.yaml)
+[![Maven Wrapper](docs/badges/maven-wrapper.svg)](mvnw)
+[![Spotless](docs/badges/spotless.svg)](pom.xml)
+[![Testcontainers](docs/badges/testcontainers.svg)](src/test/java/io/github/vijteam/didgeridoo/tasks/internal/controller/TaskReadingHttpPersistenceTest.java)
+[![Build and Test · develop](https://github.com/vijteam/didgeridoo-backend/actions/workflows/ci.yml/badge.svg?branch=develop)](https://github.com/vijteam/didgeridoo-backend/actions/workflows/ci.yml?query=branch%3Adevelop)
 
-Нужен Docker с поддержкой Docker Compose. Для запуска бэка вне контейнера также нужен JDK 25.
+[Быстрый запуск](#quickstart) · [Пример API](#api) · [Польза для команды](#value) · [Ограничения](#limits) · [Архитектура](#architecture) · [Разработка](docs/development.md)
 
-Из корня репозитория один раз создать `.env` из `.env.example` и задать локальный пароль БД. Если `.env` уже существует, сохранить его параметры:
+<a name="quickstart"></a>
 
-```bash
-cp .env.example .env
-```
+## Быстрый запуск
 
-`.env` не коммитится и не попадает в Docker-образ. Параметры существующей базы не меняются автоматически при редактировании `.env`.
+Из корня репозитория запустите backend и PostgreSQL 17 через Docker Compose. JDK и Maven уже входят в образ сборки.
 
-### Вариант A: бэк и PostgreSQL в Docker
+1. При первом запуске создайте файл настроек. Если у вас уже есть `.env`, используйте его.
 
-```bash
-docker compose up --build -d
-docker compose ps
-docker compose logs -f backend
-```
+   ```bash
+   cp .env.example .env
+   ```
 
-Compose собирает бэк на Java 25 и запускает его после готовности PostgreSQL. HTTP доступен на `http://localhost:8080`; порт можно изменить через `APP_PORT` в `.env`. Внутри Docker бэк подключается к `postgres:5432`, независимо от внешнего `DB_PORT`.
+2. Задайте локальный пароль в `DB_PASSWORD` внутри `.env`, затем выполните:
 
-В текущем приложении нет страницы `/`, поэтому ответ `404` на неё ожидаем. Успешный старт подтверждается строкой `Started DidgeridooApplication` в логах.
+   ```bash
+   docker compose up --build -d
+   docker compose logs -f backend
+   ```
 
-После изменения Java-кода образ нужно пересобрать:
+3. Дождитесь строки `Started DidgeridooApplication`. Нажмите Ctrl+C, чтобы выйти из просмотра логов. Сервис продолжит работу на `http://localhost:8080`. Если поменяли `APP_PORT`, подставьте свой порт в запрос ниже.
 
-```bash
-docker compose up --build -d backend
-```
+<a name="api"></a>
 
-Dockerfile сначала собирает JAR через Maven Wrapper на JDK 25, затем копирует его в образ с JRE 25. При сборке образа проверяется форматирование, а тесты с Testcontainers выполняются отдельно на хосте. Docker-сборка не заменяет полный `bash ./mvnw clean verify` перед PR.
+## Пример API
 
-### Вариант B: PostgreSQL в Docker, бэк в IDEA/Maven
-
-Если контейнер бэка уже запущен, сначала остановить его, чтобы освободить 8080:
-
-```bash
-docker compose stop backend
-docker compose up -d postgres
-```
-
-В IDEA выбрать JDK 25 для Project SDK и запуска, а рабочей папкой — корень этого репозитория. Запускать `DidgeridooApplication` через Run/Debug. Для Maven в терминале:
-
-**Windows (PowerShell):**
-
-```powershell
-.\mvnw.cmd spring-boot:run
-```
-
-**Linux / macOS:**
+На свежей базе можно проверить маршрут списка задач без тестовых аккаунтов. Отправьте запрос с примером UUID пространства:
 
 ```bash
-bash ./mvnw spring-boot:run
+curl -i http://localhost:8080/api/v1/spaces/00000000-0000-0000-0000-000000000001/tasks
 ```
 
-### Остановка
-
-```bash
-docker compose down
-```
-
-Данные PostgreSQL сохраняются в volume. Флаг `-v` удаляет данные и для обычной остановки не нужен.
-
-## Тестирование
-
-Для запуска всех тестов приложения:
-
-**Windows (PowerShell):**
-
-```powershell
-.\mvnw.cmd test
-```
-
-**Linux / macOS:**
-
-```bash
-bash ./mvnw test
-```
 
 Интеграционные тесты используют **Testcontainers** для автоматического запуска PostgreSQL в Docker.
 
@@ -115,36 +78,21 @@ V10 связывает статусы и задачи с существующи�
 
 Перед обновлением старой базы с V9 проверьте, что у каждой строки `task_statuses` и `tasks` есть родительская строка `spaces`, а для каждой задачи с исполнителем существует пара `(space_id, assignee_user_id)` в `space_memberships`. При нарушении PostgreSQL откатит V10 и сохранит исходные записи. После восстановления связей по данным проекта миграцию можно повторить. Для старых локальных баз с другой историей V3 используйте отдельную базу и сохраните исходный том.
 
-## Форматирование и проверка стиля кода
-
-Spotless проверяет и автоматически форматирует Java-файлы.
-
-### Проверка
-
-**Windows (PowerShell):**
-
-```powershell
-.\mvnw.cmd spotless:check
+```json
+{"code":"UNAUTHENTICATED","message":"Authentication required"}
 ```
 
-**Linux / macOS:**
+Так можно проверить, что контроллер принимает запросы и требует авторизацию до чтения задач. У корневого адреса `/` нет страницы. Чтобы остановить сервис и сохранить локальную базу, выполните `docker compose down`.
 
-```bash
-bash ./mvnw spotless:check
-```
+### Как выглядит чтение истории с доступом
 
-### Применение форматирования
+В [интеграционном тесте](src/test/java/io/github/vijteam/didgeridoo/tasks/internal/controller/TaskReadingHttpPersistenceTest.java) участник открывает историю задачи через `GET /api/v1/spaces/{spaceId}/tasks/{taskId}/changes`. Для задачи с названием `Persisted` контроллер возвращает HTTP 200. Фрагмент первого события показывает, какое поле заполнили при создании:
 
-**Windows (PowerShell):**
-
-```powershell
-.\mvnw.cmd spotless:apply
-```
-
-**Linux / macOS:**
-
-```bash
-bash ./mvnw spotless:apply
+```json
+{
+  "kind": "CREATED",
+  "changedFields": {"title": {"new": "Persisted"}}
+}
 ```
 
 ## Задачи и пространства
@@ -194,8 +142,36 @@ bash ./mvnw spotless:apply
 
 Для участника без роли OWNER возвращается `403 FORBIDDEN`, для постороннего и неизвестного пространства — `404 NOT_FOUND`. Изменение имени и проверка актуальной роли выполняются под той же блокировкой пространства, что и смена роли.
 
-### Данные задач для analytics
+## Что доступно сейчас
 
-Публичный Java-интерфейс tasks.api.TaskQueries предоставляет текущее распределение задач: countByStatus(spaceId) — все задачи пространства, countByStatusForAssignee(spaceId, assigneeId) — текущие назначения конкретному пользователю. Результат — неизменяемый список StatusTaskCount(statusId, statusName, position, taskCount), упорядоченный по position. Статусы без задач сохраняются с taskCount=0; неизвестное пространство или отсутствие статусов возвращает пустой список.
+| Сценарий | Состояние в этой версии |
+| --- | --- |
+| Прочитать список задач, карточку и историю | Есть GET-маршруты. Для доступа к данным требуется доверенная аутентификация и членство в пространстве. В стандартном локальном запуске вход пользователя ещё не подключён. |
+| Создать задачу, назначить исполнителя, сменить статус | Операции реализованы в сервисах. HTTP-запись задач по умолчанию выключена. Для её подключения требуются проверка сессии и CSRF-защита. |
+| Искать по тегу, исполнителю или дедлайну | Фильтры доступны во внутреннем сервисе поиска. Публичный GET списка поддерживает пагинацию через `page` и `size`. |
+| Узнать, сколько задач в каждом статусе | Межмодульный Java API считает задачи пространства и назначения конкретного исполнителя. Отдельного HTTP-отчёта для этих показателей пока нет. |
 
-Аналитика проверяет членство и права на чужие показатели до вызова Tasks. Для интервала общий и индивидуальный счётчики учитывают дату создания, а просрочка — дедлайн незавершённых задач. Распределение по статусам всегда текущее. Общая аналитика доступна участникам всех ролей, личная — MEMBER и OWNER. Чужие личные показатели видит владелец.
+<a name="architecture"></a>
+
+## Как устроен проект
+
+Один сервер на Java 25 и Spring Boot обслуживает запросы к PostgreSQL. При чтении карточки задачи модуль задач запрашивает роль участника у модуля пространств, прежде чем вернуть данные.
+
+![Архитектура backend. Чтение задач и создание пространства от HTTP до PostgreSQL](docs/brand/backend.svg)
+
+[Открыть диаграмму крупнее](docs/brand/backend.svg)
+
+**Чтение задач.** Контроллер получает идентификатор пользователя через `TaskActorResolver`. Сервис проверяет членство через публичный контракт `SpaceAccess`, затем читает задачи или историю в пределах выбранного пространства. Запрос без сессии возвращает HTTP 401. Если у пользователя нет доступа к пространству, клиент получает HTTP 404.
+
+**Создание пространства.** В одной транзакции workflow резервирует ключ запроса, создаёт пространство с владельцем, инициализирует статусы и сохраняет результат. При повторе запроса с тем же ключом и именем сервис возвращает уже созданное пространство. Если имя для того же ключа изменилось, возникает конфликт.
+
+**Запись задач.** Отдельный `TaskWritingController` регистрируется при `didgeridoo.tasks.http.writes-enabled=true`. Он использует `TaskWriteSecurity` для проверки сессии и CSRF перед вызовом сервисов задач. Требования к подключению описаны в [ограничениях](#limits).
+
+| Где искать | Что там находится |
+| --- | --- |
+| [tasks](src/main/java/io/github/vijteam/didgeridoo/tasks) | Карточки, статусы, назначения, теги и история изменений |
+| [spaces](src/main/java/io/github/vijteam/didgeridoo/spaces) и [identity](src/main/java/io/github/vijteam/didgeridoo/identity) | Пространства, роли участников и справочник пользователей |
+| [workflows](src/main/java/io/github/vijteam/didgeridoo/workflows) | Создание пространства вместе с владельцем и начальными статусами |
+| [Миграции Flyway](src/main/resources/db/migration) | Схема PostgreSQL |
+| [Тесты](src/test) и [справочник разработчика](docs/development.md) | Проверки контроллеров и сервисов, запуск через Maven или IDE, форматирование и детали реализации |
+
