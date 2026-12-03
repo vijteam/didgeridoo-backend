@@ -71,6 +71,10 @@ public class User {
         this.displayName = UserFieldValidator.displayName(newDisplayName);
     }
 
+    public void changeAvatarStorageKey(UUID key) {
+        this.avatarStorageKey = key == null ? null : key.toString();
+    }
+
     public void verifyEmail(Instant verifiedAt) {
         this.emailVerifiedAt = verifiedAt;
     }

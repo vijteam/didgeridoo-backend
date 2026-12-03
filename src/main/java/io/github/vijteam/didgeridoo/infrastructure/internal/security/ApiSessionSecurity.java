@@ -122,6 +122,12 @@ class ApiSessionSecurity {
                         requests ->
                                 requests.requestMatchers(
                                                 paths.matcher(HttpMethod.GET, AUTH_PATH + "/csrf"),
+                                                paths.matcher(
+                                                        HttpMethod.GET,
+                                                        "/api/v1/avatars/{owner}/{key}.png"),
+                                                paths.matcher(
+                                                        HttpMethod.HEAD,
+                                                        "/api/v1/avatars/{owner}/{key}.png"),
                                                 publicPosts)
                                         .permitAll()
                                         .anyRequest()

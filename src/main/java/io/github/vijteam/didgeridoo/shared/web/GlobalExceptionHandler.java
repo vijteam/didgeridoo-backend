@@ -12,6 +12,7 @@ import org.springframework.validation.FieldError;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.multipart.MaxUploadSizeExceededException;
 
 import java.util.List;
 
@@ -67,6 +68,15 @@ public class GlobalExceptionHandler {
                         new ApiError(
                                 ApiErrorCode.UNSUPPORTED_MEDIA_TYPE,
                                 "JSON content type is required"));
+    }
+
+    @ExceptionHandler(MaxUploadSizeExceededException.class)
+    public ResponseEntity<ApiError> handleUploadLimit() {
+        return ResponseEntity.status(mapHttpStatus(ApiErrorCode.PAYLOAD_TOO_LARGE))
+                .body(
+                        new ApiError(
+                                ApiErrorCode.PAYLOAD_TOO_LARGE,
+                                "Размер аватара не должен превышать 5 МиБ"));
     }
 
     private ResponseEntity<ApiError> validationError(

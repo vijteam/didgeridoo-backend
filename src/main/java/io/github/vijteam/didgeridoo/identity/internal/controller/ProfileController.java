@@ -1,5 +1,6 @@
 package io.github.vijteam.didgeridoo.identity.internal.controller;
 
+import io.github.vijteam.didgeridoo.identity.internal.avatar.AvatarUrls;
 import io.github.vijteam.didgeridoo.identity.internal.dto.UserResponse;
 import io.github.vijteam.didgeridoo.identity.internal.service.ProfileService;
 
@@ -19,14 +20,16 @@ import java.util.UUID;
 @RequestMapping("/api/v1")
 public class ProfileController {
     private final ProfileService profiles;
+    private final AvatarUrls avatarUrls;
 
-    public ProfileController(ProfileService profiles) {
+    public ProfileController(ProfileService profiles, AvatarUrls avatarUrls) {
         this.profiles = profiles;
+        this.avatarUrls = avatarUrls;
     }
 
     @GetMapping("/users/me")
     public UserResponse current(@AuthenticationPrincipal UUID userId) {
-        return UserResponse.from(profiles.current(userId));
+        return UserResponse.from(profiles.current(userId), avatarUrls);
     }
 
     @PatchMapping(value = "/users/me/username", consumes = "application/json")
@@ -35,7 +38,8 @@ public class ProfileController {
         IdentityRequest.validate(body, List.of("username", "password"));
         return UserResponse.from(
                 profiles.changeUsername(
-                        userId, body.get("username").asString(), body.get("password").asString()));
+                        userId, body.get("username").asString(), body.get("password").asString()),
+                avatarUrls);
     }
 
     @PatchMapping(value = "/profiles/me", consumes = "application/json")
@@ -43,6 +47,6 @@ public class ProfileController {
             @AuthenticationPrincipal UUID userId, @RequestBody JsonNode body) {
         IdentityRequest.validate(body, List.of("displayName"));
         return UserResponse.from(
-                profiles.changeDisplayName(userId, body.get("displayName").asString()));
+                profiles.changeDisplayName(userId, body.get("displayName").asString()), avatarUrls);
     }
 }

@@ -1,5 +1,6 @@
 package io.github.vijteam.didgeridoo.identity.internal.controller;
 
+import io.github.vijteam.didgeridoo.identity.internal.avatar.AvatarUrls;
 import io.github.vijteam.didgeridoo.identity.internal.dto.UserResponse;
 import io.github.vijteam.didgeridoo.identity.internal.service.LoginService;
 
@@ -24,10 +25,12 @@ import java.util.List;
 public class SessionController {
     private final LoginService login;
     private final IdentitySession sessions;
+    private final AvatarUrls avatarUrls;
 
-    public SessionController(LoginService login, IdentitySession sessions) {
+    public SessionController(LoginService login, IdentitySession sessions, AvatarUrls avatarUrls) {
         this.login = login;
         this.sessions = sessions;
+        this.avatarUrls = avatarUrls;
     }
 
     @GetMapping("/csrf")
@@ -44,7 +47,7 @@ public class SessionController {
         IdentityRequest.validate(body, List.of("identifier", "password"));
         var user = login.login(body.get("identifier").asString(), body.get("password").asString());
         sessions.start(user.getId(), user.getSessionVersion(), request, response);
-        return UserResponse.from(user);
+        return UserResponse.from(user, avatarUrls);
     }
 
     public record CsrfResponse(String token) {}

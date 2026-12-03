@@ -1,5 +1,6 @@
 package io.github.vijteam.didgeridoo.identity.internal.controller;
 
+import io.github.vijteam.didgeridoo.identity.internal.avatar.AvatarUrls;
 import io.github.vijteam.didgeridoo.identity.internal.dto.RegisterRequest;
 import io.github.vijteam.didgeridoo.identity.internal.dto.UserResponse;
 import io.github.vijteam.didgeridoo.identity.internal.exception.IdentityException;
@@ -29,12 +30,17 @@ public class RegistrationController {
     private final RegistrationService registrationService;
     private final IdentitySession sessions;
     private final AccountEmail email;
+    private final AvatarUrls avatarUrls;
 
     public RegistrationController(
-            RegistrationService registrationService, IdentitySession sessions, AccountEmail email) {
+            RegistrationService registrationService,
+            IdentitySession sessions,
+            AccountEmail email,
+            AvatarUrls avatarUrls) {
         this.registrationService = registrationService;
         this.sessions = sessions;
         this.email = email;
+        this.avatarUrls = avatarUrls;
     }
 
     @PostMapping(value = "/register", consumes = "application/json")
@@ -61,6 +67,6 @@ public class RegistrationController {
         }
         email.afterRegistration(user.getId(), request.getRemoteAddr());
         sessions.start(user.getId(), user.getSessionVersion(), request, response);
-        return ResponseEntity.status(HttpStatus.CREATED).body(UserResponse.from(user));
+        return ResponseEntity.status(HttpStatus.CREATED).body(UserResponse.from(user, avatarUrls));
     }
 }

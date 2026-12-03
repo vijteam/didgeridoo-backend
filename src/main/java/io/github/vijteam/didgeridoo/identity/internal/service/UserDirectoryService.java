@@ -2,6 +2,7 @@ package io.github.vijteam.didgeridoo.identity.internal.service;
 
 import io.github.vijteam.didgeridoo.identity.api.UserDirectory;
 import io.github.vijteam.didgeridoo.identity.api.UserSummary;
+import io.github.vijteam.didgeridoo.identity.internal.avatar.AvatarUrls;
 import io.github.vijteam.didgeridoo.identity.internal.model.User;
 import io.github.vijteam.didgeridoo.identity.internal.repository.UserRepository;
 
@@ -19,9 +20,11 @@ import java.util.UUID;
 public class UserDirectoryService implements UserDirectory {
 
     private final UserRepository userRepository;
+    private final AvatarUrls avatarUrls;
 
-    public UserDirectoryService(UserRepository userRepository) {
+    public UserDirectoryService(UserRepository userRepository, AvatarUrls avatarUrls) {
         this.userRepository = userRepository;
+        this.avatarUrls = avatarUrls;
     }
 
     @Override
@@ -71,8 +74,11 @@ public class UserDirectoryService implements UserDirectory {
         return result;
     }
 
-    // TODO: реализовать передачу корректного avatarUrl при создании UserSummary
     private UserSummary toSummary(User user) {
-        return new UserSummary(user.getId(), user.getUsername(), user.getDisplayName(), null);
+        return new UserSummary(
+                user.getId(),
+                user.getUsername(),
+                user.getDisplayName(),
+                avatarUrls.forUser(user.getId(), user.getAvatarStorageKey()));
     }
 }
