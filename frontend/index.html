@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Didgeridoo — командные задачи</title>
+  </head>
+  <body>
+    <div class="app">
+      <button id="shade" hidden aria-label="Закрыть меню"></button>
+      <aside id="side"></aside>
+      <main>
+        <header class="topbar" id="top"></header>
+        <div class="workspace" id="page"></div>
+      </main>
+    </div>
+    <dialog id="dialog">
+      <button class="iconbtn close" data-act="close" aria-label="Закрыть">
+        ✕
+      </button>
+      <div id="content"></div>
+    </dialog>
+    <div class="toast" role="status" id="notice"></div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

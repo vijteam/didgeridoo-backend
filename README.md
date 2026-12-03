@@ -1,6 +1,8 @@
 <a name="top"></a>
 
-![Пространство «Мастерская» во фронтенде Didgeridoo с маскотом Диди](docs/brand/cover.png)
+[Фронтенд на TypeScript — запуск демо и подключение к API](frontend/README.md)
+
+Система управления задачами для персональной и командной работы.
 
 # Didgeridoo Backend
 
