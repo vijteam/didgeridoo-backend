@@ -17,6 +17,12 @@ public interface UserRepository extends JpaRepository<User, UUID> {
     @Query("select user from User user where user.id = :id")
     Optional<User> findByIdForUpdate(@Param("id") UUID id);
 
+    @Query("select user.sessionVersion from User user where user.id = :id")
+    Optional<Long> findSessionVersionById(@Param("id") UUID id);
+
+    @Query(value = "SELECT id FROM users WHERE email = CAST(:email AS citext)", nativeQuery = true)
+    Optional<UUID> findIdByEmail(@Param("email") String email);
+
     @Query(
             value = "SELECT * FROM users WHERE username = CAST(:username AS citext)",
             nativeQuery = true)

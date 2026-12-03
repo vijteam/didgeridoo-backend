@@ -43,7 +43,7 @@ public class SessionController {
             @RequestBody JsonNode body, HttpServletRequest request, HttpServletResponse response) {
         IdentityRequest.validate(body, List.of("identifier", "password"));
         var user = login.login(body.get("identifier").asString(), body.get("password").asString());
-        sessions.start(user.getId(), request, response);
+        sessions.start(user.getId(), user.getSessionVersion(), request, response);
         return UserResponse.from(user);
     }
 

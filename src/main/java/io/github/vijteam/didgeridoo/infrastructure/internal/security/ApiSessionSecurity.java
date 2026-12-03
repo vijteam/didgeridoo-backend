@@ -1,5 +1,6 @@
 package io.github.vijteam.didgeridoo.infrastructure.internal.security;
 
+import io.github.vijteam.didgeridoo.identity.api.AccountSessionVersions;
 import io.github.vijteam.didgeridoo.shared.ApiErrorCode;
 import io.github.vijteam.didgeridoo.shared.web.ApiError;
 
@@ -25,6 +26,7 @@ import org.springframework.security.web.context.RequestAttributeSecurityContextR
 import org.springframework.security.web.context.SecurityContextRepository;
 import org.springframework.security.web.csrf.CsrfAuthenticationStrategy;
 import org.springframework.security.web.csrf.CsrfException;
+import org.springframework.security.web.csrf.CsrfFilter;
 import org.springframework.security.web.csrf.CsrfToken;
 import org.springframework.security.web.csrf.CsrfTokenRepository;
 import org.springframework.security.web.csrf.CsrfTokenRequestHandler;
@@ -99,6 +101,7 @@ class ApiSessionSecurity {
             SecurityContextRepository contexts,
             CsrfTokenRepository tokens,
             CsrfTokenRequestHandler requestHandler,
+            AccountSessionVersions versions,
             ObjectMapper mapper)
             throws Exception {
         var paths = PathPatternRequestMatcher.withDefaults();
@@ -107,11 +110,14 @@ class ApiSessionSecurity {
                 new OrRequestMatcher(
                         paths.matcher(HttpMethod.POST, AUTH_PATH + "/login"),
                         paths.matcher(HttpMethod.POST, AUTH_PATH + "/register"),
+                        paths.matcher(HttpMethod.POST, AUTH_PATH + "/password-reset/request"),
+                        paths.matcher(HttpMethod.POST, AUTH_PATH + "/password-reset/confirm"),
                         logout);
         var trust = new AuthenticationTrustResolverImpl();
 
         http.securityMatcher(paths.matcher("/api/v1/**"))
                 .securityContext(security -> security.securityContextRepository(contexts))
+                .addFilterBefore(new RevokedAccountSessionFilter(versions), CsrfFilter.class)
                 .authorizeHttpRequests(
                         requests ->
                                 requests.requestMatchers(

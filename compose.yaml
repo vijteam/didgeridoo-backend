@@ -8,11 +8,17 @@ services:
       DB_NAME: ${DB_NAME:?DB_NAME is required}
       DB_USER: ${DB_USER:?DB_USER is required}
       DB_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD is required}
+      ACCOUNT_TOKEN_HMAC_KEY: ${ACCOUNT_TOKEN_HMAC_KEY:-}
+      ACCOUNT_MAIL_FROM: ${ACCOUNT_MAIL_FROM:-no-reply@didgeridoo.test}
+      SMTP_HOST: mailpit
+      SMTP_PORT: "1025"
     ports:
       - "127.0.0.1:${APP_PORT:-8080}:8080"
     depends_on:
       postgres:
         condition: service_healthy
+      mailpit:
+        condition: service_started
 
   postgres:
     image: postgres:17
@@ -35,6 +41,12 @@ services:
       timeout: 5s
       retries: 10
       start_period: 10s
+
+  mailpit:
+    image: axllent/mailpit:v1.34.1
+    ports:
+      - "127.0.0.1:8025:8025"
+      - "127.0.0.1:1025:1025"
 
 volumes:
   postgres_data:
