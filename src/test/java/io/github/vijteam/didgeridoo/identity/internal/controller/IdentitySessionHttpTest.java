@@ -37,12 +37,18 @@ import java.util.HexFormat;
 import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @Import(TestcontainersConfiguration.class)
 class IdentitySessionHttpTest {
     private static final String PASSWORD = " fixture:Correct-74+river-Map ";
     private static final String SPACES = "/spaces";
+    private static final String ME = "/users/me";
+    private static final String USERNAME = "/users/me/username";
+    private static final String PROFILE = "/profiles/me";
     private static final String SESSION_COOKIE = "JSESSIONID=";
 
     @TempDir static Path passwordRanges;
@@ -185,11 +191,13 @@ class IdentitySessionHttpTest {
     }
 
     @Test
-    void sessionKeepsUuidAndSpaceAccessAfterUsernameIsReused() throws Exception {
+    void profileUpdatesKeepUuidAndSpaceAccessAfterUsernameIsReused() throws Exception {
         var account = newAccount();
         var registration = register(account, grant(null));
-        UUID id = UUID.fromString(json(registration, 201).get("id").asString());
+        var original = json(registration, 201);
+        String id = original.get("id").asString();
         var session = grant(cookie(registration));
+        assertThat(json(get(ME, session.cookie()), 200)).isEqualTo(original);
         var space =
                 send(
                         "POST",
@@ -201,15 +209,110 @@ class IdentitySessionHttpTest {
                         UUID.randomUUID().toString());
         String spacePath = SPACES + "/" + json(space, 201).get("id").asString();
 
-        var user = users.findById(id).orElseThrow();
-        user.changeUsername("renamed-" + account.username());
-        users.saveAndFlush(user);
+        String uppercase = account.username().toUpperCase(Locale.ROOT);
+        assertThat(json(rename(uppercase, PASSWORD, session), 200).get("username").asString())
+                .isEqualTo(uppercase);
+        String renamed = "renamed-" + account.username();
+        var changed = rename(renamed, PASSWORD, session);
+        assertThat(changed.headers().allValues("Set-Cookie")).isEmpty();
+        assertThat(json(changed, 200).get("id").asString()).isEqualTo(id);
+        var updated = patch(PROFILE, Map.of("displayName", "\u00a0Cafe\u0301 😀\u2003"), session);
+        assertThat(updated.headers().allValues("Set-Cookie")).isEmpty();
+        var profile = json(updated, 200);
+        assertThat(profile.get("displayName").asString()).isEqualTo("Café 😀");
+        assertThat(profile.get("username").asString()).isEqualTo(renamed);
+        assertThat(profile.get("email").asString()).isEqualTo(account.email());
         var replacement =
                 register(new Account(account.username(), newAccount().email()), grant(null));
-        assertThat(json(replacement, 201).get("id").asString()).isNotEqualTo(id.toString());
+        assertThat(json(replacement, 201).get("id").asString()).isNotEqualTo(id);
+        assertThat(json(get(ME, session.cookie()), 200)).isEqualTo(profile);
         json(get(spacePath, session.cookie()), 200);
         json(get(spacePath + "/tasks", session.cookie()), 200);
         assertError(get(spacePath, cookie(replacement)), 404, "NOT_FOUND");
+    }
+
+    @Test
+    void profileRequiresSessionAndCsrfAndRejectsInvalidDisplayName() throws Exception {
+        assertError(get(ME, null), 401, "UNAUTHENTICATED");
+        var anonymous = grant(null);
+        var displayName = Map.of("displayName", "Updated");
+        assertError(patch(PROFILE, displayName, anonymous), 401, "UNAUTHENTICATED");
+        assertError(rename("unavailable", PASSWORD, anonymous), 401, "UNAUTHENTICATED");
+
+        var registration = register(newAccount(), grant(null));
+        var session = grant(cookie(registration));
+        var withoutCsrf = new Grant(session.cookie(), null);
+        assertError(patch(PROFILE, displayName, withoutCsrf), 403, "INVALID_CSRF_TOKEN");
+        assertError(rename("unavailable", PASSWORD, withoutCsrf), 403, "INVALID_CSRF_TOKEN");
+        assertFieldError(
+                patch(PROFILE, Map.of("displayName", "\u00a0"), session), "displayName", "BLANK");
+        assertFieldError(
+                patch(PROFILE, Map.of("displayName", "Name\u202e"), session),
+                "displayName",
+                "INVALID_FORMAT");
+        assertThat(json(get(ME, session.cookie()), 200)).isEqualTo(json(registration, 201));
+    }
+
+    @Test
+    void renameRequiresCurrentPasswordAndRejectsReservedOrExistingUsername() throws Exception {
+        var registration = register(newAccount(), grant(null));
+        var taken = newAccount();
+        json(register(taken, grant(null)), 201);
+        var session = grant(cookie(registration));
+        String candidate = newAccount().username();
+        assertFieldError(
+                patch(USERNAME, Map.of("username", candidate), session), "password", "REQUIRED");
+        assertFieldError(rename(candidate, "", session), "password", "REQUIRED");
+        assertError(rename(candidate, PASSWORD.strip(), session), 403, "INVALID_CURRENT_PASSWORD");
+        assertFieldError(rename("AdMiN", PASSWORD, session), "username", "RESERVED");
+        assertError(
+                rename(taken.username().toUpperCase(Locale.ROOT), PASSWORD, session),
+                409,
+                "USERNAME_UNAVAILABLE");
+        assertThat(json(get(ME, session.cookie()), 200)).isEqualTo(json(registration, 201));
+    }
+
+    @Test
+    void concurrentRenamesHaveOneWinnerAndLeaveOtherAccountUnchanged() throws Exception {
+        var first = newAccount();
+        var second = newAccount();
+        var firstRegistration = register(first, grant(null));
+        var secondRegistration = register(second, grant(null));
+        var firstSession = grant(cookie(firstRegistration));
+        var secondSession = grant(cookie(secondRegistration));
+        String candidate = newAccount().username();
+        String uppercase = candidate.toUpperCase(Locale.ROOT);
+        var barrier = new CyclicBarrier(2);
+        try (var executor = Executors.newFixedThreadPool(2)) {
+            var firstRename =
+                    executor.submit(
+                            () -> {
+                                barrier.await(10, TimeUnit.SECONDS);
+                                return rename(candidate, PASSWORD, firstSession);
+                            });
+            var secondRename =
+                    executor.submit(
+                            () -> {
+                                barrier.await(10, TimeUnit.SECONDS);
+                                return rename(uppercase, PASSWORD, secondSession);
+                            });
+            var firstResponse = firstRename.get(25, TimeUnit.SECONDS);
+            var secondResponse = secondRename.get(25, TimeUnit.SECONDS);
+            assertThat(new int[] {firstResponse.statusCode(), secondResponse.statusCode()})
+                    .containsExactlyInAnyOrder(200, 409);
+            boolean firstWon = firstResponse.statusCode() == 200;
+            assertError(firstWon ? secondResponse : firstResponse, 409, "USERNAME_UNAVAILABLE");
+            var loser = firstWon ? secondSession : firstSession;
+            assertThat(json(get(ME, loser.cookie()), 200))
+                    .isEqualTo(json(firstWon ? secondRegistration : firstRegistration, 201));
+            var winner = firstWon ? firstSession : secondSession;
+            var winnerProfile = json(get(ME, winner.cookie()), 200);
+            assertThat(winnerProfile.get("username").asString())
+                    .isEqualTo(firstWon ? candidate : uppercase);
+            assertThat(winnerProfile.get("id"))
+                    .isEqualTo(
+                            json(firstWon ? firstRegistration : secondRegistration, 201).get("id"));
+        }
     }
 
     @Test
@@ -237,6 +340,24 @@ class IdentitySessionHttpTest {
 
     private HttpResponse<String> register(Account account, Grant grant) throws Exception {
         return send("POST", "/auth/register", registration(account), grant.cookie(), grant.token());
+    }
+
+    private HttpResponse<String> rename(String username, String password, Grant session)
+            throws Exception {
+        return patch(USERNAME, Map.of("username", username, "password", password), session);
+    }
+
+    private HttpResponse<String> patch(String path, Map<String, String> fields, Grant session)
+            throws Exception {
+        return send("PATCH", path, fields, session.cookie(), session.token());
+    }
+
+    private void assertFieldError(HttpResponse<String> response, String field, String code) {
+        assertError(response, 400, "VALIDATION_FAILED");
+        var errors = json(response, 400).get("fieldErrors");
+        assertThat(errors.size()).isEqualTo(1);
+        assertThat(errors.get(0).get("field").asString()).isEqualTo(field);
+        assertThat(errors.get(0).get("code").asString()).isEqualTo(code);
     }
 
     private static Map<String, String> registration(Account account) {
