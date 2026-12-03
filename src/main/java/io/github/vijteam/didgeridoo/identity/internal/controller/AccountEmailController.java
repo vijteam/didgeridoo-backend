@@ -2,8 +2,6 @@ package io.github.vijteam.didgeridoo.identity.internal.controller;
 
 import io.github.vijteam.didgeridoo.identity.internal.service.AccountEmail;
 import io.github.vijteam.didgeridoo.identity.internal.validation.UserFieldValidator;
-import io.github.vijteam.didgeridoo.shared.FieldErrorCode;
-import io.github.vijteam.didgeridoo.shared.FieldValidationException;
 
 import jakarta.servlet.http.HttpServletRequest;
 
@@ -19,12 +17,10 @@ import tools.jackson.databind.JsonNode;
 
 import java.util.List;
 import java.util.UUID;
-import java.util.regex.Pattern;
 
 @RestController
 @RequestMapping("/api/v1")
 public class AccountEmailController {
-    private static final Pattern SIX_DIGITS = Pattern.compile("[0-9]{6}");
     private final AccountEmail email;
 
     public AccountEmailController(AccountEmail email) {
@@ -41,7 +37,7 @@ public class AccountEmailController {
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void verify(@AuthenticationPrincipal UUID userId, @RequestBody JsonNode body) {
         IdentityRequest.validate(body, List.of("code"));
-        email.verifyEmail(userId, code(body));
+        email.verifyEmail(userId, IdentityRequest.code(body));
     }
 
     @PostMapping(value = "/auth/password-reset/request", consumes = "application/json")
@@ -55,19 +51,11 @@ public class AccountEmailController {
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void confirmReset(@RequestBody JsonNode body) {
         IdentityRequest.validate(body, List.of("email", "code", "password"));
-        email.resetPassword(address(body), code(body), body.get("password").asString());
+        email.resetPassword(
+                address(body), IdentityRequest.code(body), body.get("password").asString());
     }
 
     private static String address(JsonNode body) {
         return UserFieldValidator.email(body.get("email").asString());
-    }
-
-    private static String code(JsonNode body) {
-        String code = body.get("code").asString();
-        if (!SIX_DIGITS.matcher(code).matches()) {
-            throw new FieldValidationException(
-                    "code", FieldErrorCode.INVALID_FORMAT, "Код должен содержать шесть цифр");
-        }
-        return code;
     }
 }

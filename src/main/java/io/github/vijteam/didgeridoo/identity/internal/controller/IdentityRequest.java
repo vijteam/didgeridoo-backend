@@ -7,8 +7,11 @@ import tools.jackson.databind.JsonNode;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.regex.Pattern;
 
 final class IdentityRequest {
+    private static final Pattern SIX_DIGITS = Pattern.compile("[0-9]{6}");
+
     private IdentityRequest() {}
 
     static void validate(JsonNode body, List<String> fields) {
@@ -32,5 +35,14 @@ final class IdentityRequest {
         if (!violations.isEmpty()) {
             throw new FieldValidationException(violations);
         }
+    }
+
+    static String code(JsonNode body) {
+        String code = body.get("code").asString();
+        if (!SIX_DIGITS.matcher(code).matches()) {
+            throw new FieldValidationException(
+                    "code", FieldErrorCode.INVALID_FORMAT, "Код должен содержать шесть цифр");
+        }
+        return code;
     }
 }

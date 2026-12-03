@@ -43,6 +43,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HexFormat;
+import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
 import java.util.regex.Pattern;
@@ -54,6 +55,10 @@ class AccountEmailHttpTest {
     private static final String RESEND = VERIFY + "/resend";
     private static final String REQUEST_RESET = "/auth/password-reset/request";
     private static final String CONFIRM_RESET = "/auth/password-reset/confirm";
+    private static final String REQUEST_PASSWORD_CHANGE = "/users/me/password/change/request";
+    private static final String CONFIRM_PASSWORD_CHANGE = "/users/me/password/change/confirm";
+    private static final String REQUEST_EMAIL_CHANGE = "/users/me/email/change/request";
+    private static final String CONFIRM_EMAIL_CHANGE = "/users/me/email/change/confirm";
     private static final String PASSWORD = "registration-password_05";
     private static final String NEW_PASSWORD = "recovered-password_05";
     private static final String BLOCKED_PASSWORD = "compromised-fixture_05";
@@ -248,6 +253,288 @@ class AccountEmailHttpTest {
                 .isEqualTo(1);
     }
 
+    @Test
+    void id06PasswordChangeChecksCurrentPasswordAndRevokesSessionsAndPendingCodes()
+            throws Exception {
+        var user = register(newAddress());
+        String verificationCode = mailCode(user.email(), 1);
+        assertError(
+                post(REQUEST_PASSWORD_CHANGE, currentPassword(PASSWORD), grant(null)),
+                401,
+                "UNAUTHENTICATED");
+        assertError(
+                post(REQUEST_PASSWORD_CHANGE, currentPassword(PASSWORD), user.session()),
+                409,
+                "EMAIL_NOT_VERIFIED");
+        assertThat(post(VERIFY, Map.of("code", verificationCode), user.session()).statusCode())
+                .isEqualTo(204);
+        var anonymous = grant(null);
+        var otherLogin = post("/auth/login", credentials(user.email(), PASSWORD), anonymous);
+        assertThat(otherLogin.statusCode()).isEqualTo(200);
+        assertError(
+                post(REQUEST_PASSWORD_CHANGE, currentPassword("wrong-password"), user.session()),
+                403,
+                "INVALID_CURRENT_PASSWORD");
+        assertThat(
+                        post(REQUEST_PASSWORD_CHANGE, currentPassword(PASSWORD), user.session())
+                                .statusCode())
+                .isEqualTo(202);
+        String code = mailCode(user.email(), 2);
+        var recoverySession = grant(null);
+        assertThat(post(REQUEST_RESET, Map.of("email", user.email()), recoverySession).statusCode())
+                .isEqualTo(202);
+        String resetCode = mailCode(user.email(), 3);
+        String proposed = newAddress();
+        assertThat(
+                        post(REQUEST_EMAIL_CHANGE, emailChange(PASSWORD, proposed), user.session())
+                                .statusCode())
+                .isEqualTo(202);
+        String oldEmailCode = mailCode(proposed, 1);
+
+        assertError(
+                post(
+                        CONFIRM_PASSWORD_CHANGE,
+                        passwordChange("wrong-password", NEW_PASSWORD, code),
+                        user.session()),
+                403,
+                "INVALID_CURRENT_PASSWORD");
+        String wrong = code.equals("000000") ? "000001" : "000000";
+        assertError(
+                post(
+                        CONFIRM_PASSWORD_CHANGE,
+                        passwordChange(PASSWORD, NEW_PASSWORD, wrong),
+                        user.session()),
+                400,
+                "INVALID_ACCOUNT_CODE");
+        assertThat(
+                        jdbc.queryForObject(
+                                "SELECT attempts FROM account_tokens WHERE user_id = ? AND kind = 'CHANGE_PASSWORD'",
+                                Integer.class,
+                                user.id()))
+                .isEqualTo(1);
+        var rejected =
+                post(
+                        CONFIRM_PASSWORD_CHANGE,
+                        passwordChange(PASSWORD, BLOCKED_PASSWORD, code),
+                        user.session());
+        assertError(rejected, 400, "VALIDATION_FAILED");
+        assertThat(mapper.readTree(rejected.body()).at("/fieldErrors/0/code").asString())
+                .isEqualTo("COMPROMISED_PASSWORD");
+        assertThat(get("/users/me", cookie(otherLogin)).statusCode()).isEqualTo(200);
+        assertThat(
+                        post(
+                                        CONFIRM_PASSWORD_CHANGE,
+                                        passwordChange(PASSWORD, NEW_PASSWORD, code),
+                                        user.session())
+                                .statusCode())
+                .isEqualTo(204);
+        assertError(get("/users/me", user.session().cookie()), 401, "UNAUTHENTICATED");
+        assertError(get("/users/me", cookie(otherLogin)), 401, "UNAUTHENTICATED");
+        assertError(
+                post("/auth/login", credentials(user.email(), PASSWORD), grant(null)),
+                401,
+                "INVALID_CREDENTIALS");
+        var updated = loginSession(user.email(), NEW_PASSWORD);
+        assertError(
+                post(
+                        CONFIRM_PASSWORD_CHANGE,
+                        passwordChange(NEW_PASSWORD, PASSWORD, code),
+                        updated),
+                400,
+                "INVALID_ACCOUNT_CODE");
+        assertError(
+                post(
+                        CONFIRM_EMAIL_CHANGE,
+                        emailConfirmation(NEW_PASSWORD, proposed, oldEmailCode),
+                        updated),
+                400,
+                "INVALID_ACCOUNT_CODE");
+        assertError(
+                post(CONFIRM_RESET, reset(user.email(), resetCode, PASSWORD), recoverySession),
+                400,
+                "INVALID_ACCOUNT_CODE");
+    }
+
+    @Test
+    void id06EmailChangeBindsAddressAndRollsBackCodeOnUniqueConflict() throws Exception {
+        var user = register(newAddress());
+        assertThat(
+                        post(VERIFY, Map.of("code", mailCode(user.email(), 1)), user.session())
+                                .statusCode())
+                .isEqualTo(204);
+        var other = register(newAddress());
+        mailCode(other.email(), 1);
+        var secondSession = loginSession(user.email(), PASSWORD);
+        String proposed = newAddress().toUpperCase(Locale.ROOT);
+        assertError(
+                post(REQUEST_EMAIL_CHANGE, emailChange("bad-password", proposed), user.session()),
+                403,
+                "INVALID_CURRENT_PASSWORD");
+        assertError(
+                post(
+                        REQUEST_EMAIL_CHANGE,
+                        emailChange(PASSWORD, other.email().toUpperCase(Locale.ROOT)),
+                        user.session()),
+                409,
+                "EMAIL_UNAVAILABLE");
+        assertThat(
+                        post(REQUEST_EMAIL_CHANGE, emailChange(PASSWORD, proposed), user.session())
+                                .statusCode())
+                .isEqualTo(202);
+        String code = mailCode(proposed, 1);
+        assertError(
+                post(
+                        CONFIRM_EMAIL_CHANGE,
+                        emailConfirmation(PASSWORD, newAddress(), code),
+                        user.session()),
+                400,
+                "INVALID_ACCOUNT_CODE");
+        assertError(
+                post(
+                        CONFIRM_EMAIL_CHANGE,
+                        emailConfirmation("bad-password", proposed, code),
+                        user.session()),
+                403,
+                "INVALID_CURRENT_PASSWORD");
+
+        jdbc.update(
+                "UPDATE users SET email = CAST(? AS citext) WHERE id = ?",
+                proposed.toLowerCase(Locale.ROOT),
+                other.id());
+        assertError(
+                post(
+                        CONFIRM_EMAIL_CHANGE,
+                        emailConfirmation(PASSWORD, proposed, code),
+                        user.session()),
+                409,
+                "EMAIL_UNAVAILABLE");
+        assertThat(
+                        jdbc.queryForObject(
+                                """
+                SELECT consumed_at IS NULL FROM account_tokens WHERE user_id = ? AND kind = 'CHANGE_EMAIL'
+                """,
+                                Boolean.class,
+                                user.id()))
+                .isTrue();
+        var unchanged = get("/users/me", secondSession.cookie());
+        assertThat(unchanged.statusCode()).isEqualTo(200);
+        assertThat(mapper.readTree(unchanged.body()).get("email").asString())
+                .isEqualTo(user.email());
+        jdbc.update(
+                "UPDATE users SET email = CAST(? AS citext) WHERE id = ?",
+                other.email(),
+                other.id());
+        assertThat(
+                        post(REQUEST_PASSWORD_CHANGE, currentPassword(PASSWORD), user.session())
+                                .statusCode())
+                .isEqualTo(202);
+        String pendingPassword = mailCode(user.email(), 2);
+
+        assertThat(
+                        post(
+                                        CONFIRM_EMAIL_CHANGE,
+                                        emailConfirmation(
+                                                PASSWORD, proposed.toLowerCase(Locale.ROOT), code),
+                                        user.session())
+                                .statusCode())
+                .isEqualTo(204);
+        assertError(get("/users/me", user.session().cookie()), 401, "UNAUTHENTICATED");
+        assertError(get("/users/me", secondSession.cookie()), 401, "UNAUTHENTICATED");
+        assertError(
+                post("/auth/login", credentials(user.email(), PASSWORD), grant(null)),
+                401,
+                "INVALID_CREDENTIALS");
+        var updated = loginSession(proposed, PASSWORD);
+        var profile = get("/users/me", updated.cookie());
+        assertThat(mapper.readTree(profile.body()).get("email").asString()).isEqualTo(proposed);
+        assertThat(mapper.readTree(profile.body()).get("id").asString())
+                .isEqualTo(user.id().toString());
+        assertThat(
+                        jdbc.queryForObject(
+                                "SELECT email_verified_at IS NOT NULL FROM users WHERE id = ?",
+                                Boolean.class,
+                                user.id()))
+                .isTrue();
+        assertError(
+                post(
+                        CONFIRM_PASSWORD_CHANGE,
+                        passwordChange(PASSWORD, NEW_PASSWORD, pendingPassword),
+                        updated),
+                400,
+                "INVALID_ACCOUNT_CODE");
+    }
+
+    @Test
+    void id06PasswordRecoveryInvalidatesBothCredentialChangeCodes() throws Exception {
+        var user = register(newAddress());
+        assertThat(
+                        post(VERIFY, Map.of("code", mailCode(user.email(), 1)), user.session())
+                                .statusCode())
+                .isEqualTo(204);
+        assertThat(
+                        post(REQUEST_PASSWORD_CHANGE, currentPassword(PASSWORD), user.session())
+                                .statusCode())
+                .isEqualTo(202);
+        String passwordCode = mailCode(user.email(), 2);
+        String proposed = newAddress();
+        assertThat(
+                        post(REQUEST_EMAIL_CHANGE, emailChange(PASSWORD, proposed), user.session())
+                                .statusCode())
+                .isEqualTo(202);
+        String emailCode = mailCode(proposed, 1);
+        var anonymous = grant(null);
+        assertThat(post(REQUEST_RESET, Map.of("email", user.email()), anonymous).statusCode())
+                .isEqualTo(202);
+        assertThat(
+                        post(
+                                        CONFIRM_RESET,
+                                        reset(
+                                                user.email(),
+                                                mailCode(user.email(), 3),
+                                                NEW_PASSWORD),
+                                        anonymous)
+                                .statusCode())
+                .isEqualTo(204);
+        var updated = loginSession(user.email(), NEW_PASSWORD);
+        assertError(
+                post(
+                        CONFIRM_PASSWORD_CHANGE,
+                        passwordChange(NEW_PASSWORD, PASSWORD, passwordCode),
+                        updated),
+                400,
+                "INVALID_ACCOUNT_CODE");
+        assertError(
+                post(
+                        CONFIRM_EMAIL_CHANGE,
+                        emailConfirmation(NEW_PASSWORD, proposed, emailCode),
+                        updated),
+                400,
+                "INVALID_ACCOUNT_CODE");
+    }
+
+    private Session loginSession(String email, String password) throws Exception {
+        var response = post("/auth/login", credentials(email, password), grant(null));
+        assertThat(response.statusCode()).as(response.body()).isEqualTo(200);
+        return grant(cookie(response));
+    }
+
+    private static Map<String, String> currentPassword(String password) {
+        return Map.of("currentPassword", password);
+    }
+
+    private static Map<String, String> passwordChange(String current, String next, String code) {
+        return Map.of("currentPassword", current, "password", next, "code", code);
+    }
+
+    private static Map<String, String> emailChange(String password, String email) {
+        return Map.of("currentPassword", password, "email", email);
+    }
+
+    private static Map<String, String> emailConfirmation(
+            String password, String email, String code) {
+        return Map.of("currentPassword", password, "email", email, "code", code);
+    }
+
     private static boolean to(SimpleMailMessage message, String address) {
         return message != null && java.util.Arrays.asList(message.getTo()).contains(address);
     }
@@ -263,7 +550,7 @@ class AccountEmailHttpTest {
         do {
             var messages = new ArrayList<JsonNode>();
             for (var message : mailpit("/api/v1/messages").get("messages")) {
-                if (email.equals(message.at("/To/0/Address").asString())) {
+                if (email.equalsIgnoreCase(message.at("/To/0/Address").asString())) {
                     messages.add(message);
                 }
             }

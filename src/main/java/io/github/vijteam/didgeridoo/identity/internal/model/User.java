@@ -75,8 +75,14 @@ public class User {
         this.emailVerifiedAt = verifiedAt;
     }
 
-    public void resetPassword(String newPasswordHash) {
+    public void replacePassword(String newPasswordHash) {
         this.passwordHash = UserFieldValidator.passwordHash(newPasswordHash);
+        this.sessionVersion++;
+    }
+
+    public void changeVerifiedEmail(String newEmail, Instant verifiedAt) {
+        this.email = UserFieldValidator.email(newEmail);
+        this.emailVerifiedAt = verifiedAt;
         this.sessionVersion++;
     }
 

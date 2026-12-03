@@ -41,7 +41,33 @@ public class AccountEmail {
     }
 
     public void resendVerification(UUID userId, String remoteAddress) {
-        var request = commands.issueVerification(userId, remoteAddress);
+        dispatch(commands.issueVerification(userId, remoteAddress));
+    }
+
+    public void requestCredentialChange(
+            UUID userId,
+            long version,
+            String currentPassword,
+            String proposedEmail,
+            String remoteAddress) {
+        dispatch(
+                commands.issueCredentialChange(
+                        userId, version, currentPassword, proposedEmail, remoteAddress));
+    }
+
+    public void changePassword(
+            UUID userId, long version, String currentPassword, String password, String code) {
+        rejectInvalidCode(
+                commands.changePassword(userId, version, currentPassword, password, code));
+    }
+
+    public void changeEmail(
+            UUID userId, long version, String currentPassword, String proposedEmail, String code) {
+        rejectInvalidCode(
+                commands.changeEmail(userId, version, currentPassword, proposedEmail, code));
+    }
+
+    private void dispatch(AccountEmailService.CodeRequest request) {
         if (request.limited()) {
             throw new IdentityException(
                     ApiErrorCode.ACCOUNT_CODE_RATE_LIMITED, "Повторите запрос позже");
@@ -97,7 +123,13 @@ public class AccountEmail {
         var message = new SimpleMailMessage();
         message.setFrom(from);
         message.setTo(delivery.email());
-        message.setSubject(delivery.reset() ? "Восстановление пароля" : "Подтверждение почты");
+        message.setSubject(
+                switch (delivery.purpose()) {
+                    case EMAIL_VERIFICATION -> "Подтверждение почты";
+                    case PASSWORD_RESET -> "Восстановление пароля";
+                    case PASSWORD_CHANGE -> "Смена пароля";
+                    case EMAIL_CHANGE -> "Смена адреса электронной почты";
+                });
         message.setText("Код Didgeridoo: " + delivery.code() + "\nКод действует 15 минут.");
         smtp.send(message);
     }

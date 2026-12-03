@@ -144,27 +144,52 @@ class AccountTokenService {
 
     @Transactional(propagation = Propagation.MANDATORY)
     boolean consume(UUID userId, Purpose purpose, String proposedEmail, String code, Instant now) {
+        return claim(userId, purpose, proposedEmail, code, now).isPresent();
+    }
+
+    @Transactional(propagation = Propagation.MANDATORY)
+    Optional<String> consumeEmailChange(UUID userId, String email, String code, Instant now) {
+        return claim(userId, Purpose.EMAIL_CHANGE, email, code, now).map(Token::proposedEmail);
+    }
+
+    @Transactional(propagation = Propagation.MANDATORY)
+    void invalidateAll(UUID userId, Instant now) {
+        jdbc.update(
+                """
+                UPDATE account_tokens SET expires_at = ?
+                WHERE user_id = ? AND consumed_at IS NULL AND expires_at > ?
+                """,
+                timestamp(now),
+                userId,
+                timestamp(now));
+    }
+
+    private Optional<Token> claim(
+            UUID userId, Purpose purpose, String proposedEmail, String code, Instant now) {
         var latest = latest(userId, purpose);
         if (latest.isEmpty()) {
-            return false;
+            return Optional.empty();
         }
         Token token = latest.get();
         if (token.consumed()
                 || token.attempts() >= MAX_ATTEMPTS
                 || !now.isBefore(token.expiresAt())) {
-            return false;
+            return Optional.empty();
         }
-        if (!java.util.Objects.equals(token.proposedEmail(), proposedEmail)
-                || !matches(token, userId, purpose, code)) {
+        boolean sameAddress =
+                token.proposedEmail() == null
+                        ? proposedEmail == null
+                        : token.proposedEmail().equalsIgnoreCase(proposedEmail);
+        if (!sameAddress || !matches(token, userId, purpose, code)) {
             jdbc.update(
                     "UPDATE account_tokens SET attempts = attempts + 1 WHERE id = ?", token.id());
-            return false;
+            return Optional.empty();
         }
         jdbc.update(
                 "UPDATE account_tokens SET consumed_at = ? WHERE id = ?",
                 timestamp(now),
                 token.id());
-        return true;
+        return Optional.of(token);
     }
 
     private Optional<Token> latest(UUID userId, Purpose purpose) {
