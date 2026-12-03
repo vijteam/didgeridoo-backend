@@ -9,6 +9,7 @@ import io.github.vijteam.didgeridoo.workflows.internal.service.SpaceCreationWork
 
 import org.springframework.dao.DataAccessException;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.Authentication;
 import org.springframework.util.MultiValueMap;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -89,10 +90,12 @@ public class SpaceHttpController {
     }
 
     private UUID actor(Principal principal) {
-        if (principal == null) {
+        if (!(principal instanceof Authentication authentication)
+                || !authentication.isAuthenticated()
+                || !(authentication.getPrincipal() instanceof UUID id)) {
             throw new SpaceHttpException(ApiErrorCode.UNAUTHENTICATED, "Authentication required");
         }
-        return users.findByUsername(principal.getName())
+        return users.findById(id)
                 .orElseThrow(
                         () ->
                                 new SpaceHttpException(

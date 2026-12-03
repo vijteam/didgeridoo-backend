@@ -7,6 +7,9 @@ import io.github.vijteam.didgeridoo.identity.internal.model.User;
 import io.github.vijteam.didgeridoo.identity.internal.service.RegistrationService;
 import io.github.vijteam.didgeridoo.shared.ApiErrorCode;
 
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
+
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -23,13 +26,17 @@ import java.util.List;
 @RequestMapping("/api/v1/auth")
 public class RegistrationController {
     private final RegistrationService registrationService;
+    private final IdentitySession sessions;
 
-    public RegistrationController(RegistrationService registrationService) {
+    public RegistrationController(
+            RegistrationService registrationService, IdentitySession sessions) {
         this.registrationService = registrationService;
+        this.sessions = sessions;
     }
 
     @PostMapping(value = "/register", consumes = "application/json")
-    public ResponseEntity<UserResponse> register(@RequestBody JsonNode body) {
+    public ResponseEntity<UserResponse> register(
+            @RequestBody JsonNode body, HttpServletRequest request, HttpServletResponse response) {
         IdentityRequest.validate(body, List.of("username", "displayName", "email", "password"));
         var fields =
                 new RegisterRequest(
@@ -49,13 +56,7 @@ public class RegistrationController {
             throw new IdentityException(
                     ApiErrorCode.INTERNAL_ERROR, "Не удалось зарегистрировать пользователя");
         }
-        var response =
-                new UserResponse(
-                        user.getId(),
-                        user.getUsername(),
-                        user.getDisplayName(),
-                        user.getEmail(),
-                        null);
-        return ResponseEntity.status(HttpStatus.CREATED).body(response);
+        sessions.start(user.getId(), request, response);
+        return ResponseEntity.status(HttpStatus.CREATED).body(UserResponse.from(user));
     }
 }
