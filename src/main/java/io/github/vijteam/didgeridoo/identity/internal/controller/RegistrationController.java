@@ -2,9 +2,12 @@ package io.github.vijteam.didgeridoo.identity.internal.controller;
 
 import io.github.vijteam.didgeridoo.identity.internal.dto.RegisterRequest;
 import io.github.vijteam.didgeridoo.identity.internal.dto.UserResponse;
+import io.github.vijteam.didgeridoo.identity.internal.exception.IdentityException;
 import io.github.vijteam.didgeridoo.identity.internal.model.User;
 import io.github.vijteam.didgeridoo.identity.internal.service.RegistrationService;
+import io.github.vijteam.didgeridoo.shared.ApiErrorCode;
 
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -34,9 +37,18 @@ public class RegistrationController {
                         body.get("displayName").asString(),
                         body.get("email").asString(),
                         body.get("password").asString());
-        User user =
-                registrationService.register(
-                        fields.username(), fields.displayName(), fields.email(), fields.password());
+        User user;
+        try {
+            user =
+                    registrationService.register(
+                            fields.username(),
+                            fields.displayName(),
+                            fields.email(),
+                            fields.password());
+        } catch (DataIntegrityViolationException failure) {
+            throw new IdentityException(
+                    ApiErrorCode.INTERNAL_ERROR, "Не удалось зарегистрировать пользователя");
+        }
         var response =
                 new UserResponse(
                         user.getId(),
