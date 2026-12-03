@@ -54,13 +54,14 @@ public class TaskCreationService {
         if (spaceId == null || actorId == null || command == null) {
             throw new TaskValidationException("spaceId, actorId and command are required");
         }
-        statuses.lockInitialForRead(spaceId);
         TaskSpaceAccess membership = access.getIfAvailable();
         if (membership == null) {
             throw new TaskDependencyException(
                     TaskDependencyException.Reason.SPACES_UNAVAILABLE,
                     "Spaces access adapter is not configured");
         }
+        membership.lockSpaceForMember(spaceId, actorId);
+        statuses.lockInitialForRead(spaceId);
         TaskSpaceAccess.Role role = membership.roleOf(spaceId, actorId);
         if (role == null) {
             throw new TaskAccessException(
@@ -116,6 +117,6 @@ public class TaskCreationService {
         var event = TaskChange.created(task, actorId);
         selectedTags.forEach(tag -> event.recordTagChange(tag.id(), null, tag.name()));
         changes.saveAndFlush(event);
-        return TaskView.from(task);
+        return TaskView.from(task, selectedTags);
     }
 }

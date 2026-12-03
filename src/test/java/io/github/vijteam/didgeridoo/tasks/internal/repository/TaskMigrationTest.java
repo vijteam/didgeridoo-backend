@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import io.github.vijteam.didgeridoo.TestcontainersConfiguration;
 
 import org.flywaydb.core.Flyway;
+import org.flywaydb.core.api.FlywayException;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -57,12 +58,53 @@ class TaskMigrationTest {
                 user);
         Flyway flyway = latestMigration();
         flyway.migrate();
-        assertEquals("7", flyway.info().current().getVersion().toString());
+        assertEquals("10", flyway.info().current().getVersion().toString());
         assertEquals(
                 user,
                 jdbc.queryForObject(
                         "SELECT id FROM " + schema + ".users WHERE username = 'UpgradeUser'",
                         UUID.class));
+    }
+
+    @Test
+    void upgradePreservesOrphanedLegacyRowsAndCanBeRetriedAfterRepair() {
+        Flyway.configure()
+                .dataSource(dataSource)
+                .schemas(schema)
+                .defaultSchema(schema)
+                .target("9")
+                .load()
+                .migrate();
+        UUID parent = UUID.randomUUID();
+        UUID statusId = UUID.randomUUID();
+        jdbc.update(
+                "INSERT INTO "
+                        + schema
+                        + ".task_statuses(id,space_id,name,kind,position) VALUES (?,?,'Open','INITIAL',0)",
+                statusId,
+                parent);
+
+        Flyway flyway = latestMigration();
+        assertThrows(FlywayException.class, flyway::migrate);
+        assertEquals("9", flyway.info().current().getVersion().toString());
+        assertEquals(
+                parent,
+                jdbc.queryForObject(
+                        "SELECT space_id FROM " + schema + ".task_statuses WHERE id=?",
+                        UUID.class,
+                        statusId));
+
+        jdbc.update(
+                "INSERT INTO " + schema + ".spaces(id,name) VALUES (?, 'Recovered parent')",
+                parent);
+        flyway.migrate();
+        assertEquals("10", flyway.info().current().getVersion().toString());
+        assertEquals(
+                parent,
+                jdbc.queryForObject(
+                        "SELECT space_id FROM " + schema + ".task_statuses WHERE id=?",
+                        UUID.class,
+                        statusId));
     }
 
     @Test
@@ -78,6 +120,11 @@ class TaskMigrationTest {
                                     UUID space = UUID.randomUUID();
                                     UUID statusId = UUID.randomUUID();
                                     UUID taskId = UUID.randomUUID();
+                                    jdbc.update(
+                                            "INSERT INTO "
+                                                    + schema
+                                                    + ".spaces(id, name) VALUES (?, 'Rollback')",
+                                            space);
                                     jdbc.update(
                                             "INSERT INTO "
                                                     + schema

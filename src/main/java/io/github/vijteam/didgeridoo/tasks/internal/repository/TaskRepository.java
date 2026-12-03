@@ -25,14 +25,15 @@ public interface TaskRepository extends JpaRepository<Task, UUID> {
 
     String SEARCH_FILTERS =
             """
-            where t.spaceId = :spaceId
+            where t.spaceId in (:spaceIds)
               and (:pattern is null or t.title ilike :pattern escape '!'
                                     or t.description ilike :pattern escape '!')
               and (:assigneeId is null or t.assigneeId = :assigneeId)
               and (:statusId is null or t.statusId = :statusId)
-              and (:tagId is null or exists (
-                  select 1 from TaskTag x where x.spaceId = t.spaceId
-                      and x.taskId = t.id and x.tagId = :tagId))
+              and (:tagCount = 0 or :tagCount = (
+                  select count(x) from TaskTag x where x.spaceId = t.spaceId
+                      and x.taskId = t.id and x.tagId in (:tagIds)))
+              and (:scheduledOnly = false or t.deadline is not null)
               and (:hasFrom = false or t.deadline >= :from)
               and (:hasUntil = false or t.deadline < :until)
             """;
@@ -51,11 +52,13 @@ public interface TaskRepository extends JpaRepository<Task, UUID> {
                     """,
             countQuery = "select count(t) from Task t " + SEARCH_FILTERS)
     Page<Task> search(
-            UUID spaceId,
+            List<UUID> spaceIds,
             String pattern,
             UUID assigneeId,
             UUID statusId,
-            UUID tagId,
+            List<UUID> tagIds,
+            long tagCount,
+            boolean scheduledOnly,
             boolean hasFrom,
             Instant from,
             boolean hasUntil,

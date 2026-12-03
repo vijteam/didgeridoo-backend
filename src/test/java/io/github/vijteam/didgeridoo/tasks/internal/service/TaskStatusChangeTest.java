@@ -8,6 +8,7 @@ import static org.mockito.Mockito.when;
 
 import io.github.vijteam.didgeridoo.TestcontainersConfiguration;
 import io.github.vijteam.didgeridoo.shared.ApplicationException;
+import io.github.vijteam.didgeridoo.tasks.TaskSpaceFixtures;
 import io.github.vijteam.didgeridoo.tasks.api.StatusInitializer;
 import io.github.vijteam.didgeridoo.tasks.internal.error.TaskAccessException;
 import io.github.vijteam.didgeridoo.tasks.internal.error.TaskNotFoundException;
@@ -45,6 +46,7 @@ class TaskStatusChangeTest {
         space = UUID.randomUUID();
         creator = user();
         other = user();
+        TaskSpaceFixtures.create(jdbc, space, creator, other);
         initializer.initialize(space);
         finalStatus =
                 jdbc.queryForObject(
@@ -135,6 +137,7 @@ class TaskStatusChangeTest {
     @Test
     void rejectsStatusFromAnotherSpaceAndUnknownStatus() {
         UUID anotherSpace = UUID.randomUUID();
+        TaskSpaceFixtures.create(jdbc, anotherSpace);
         initializer.initialize(anotherSpace);
         UUID foreignStatus =
                 jdbc.queryForObject(

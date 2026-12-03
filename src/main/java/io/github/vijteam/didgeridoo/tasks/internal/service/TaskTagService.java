@@ -14,6 +14,7 @@ import io.github.vijteam.didgeridoo.tasks.internal.repository.TaskStatusReposito
 import io.github.vijteam.didgeridoo.tasks.internal.repository.TaskTagRepository;
 
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.ArrayList;
@@ -43,13 +44,13 @@ public class TaskTagService {
         this.membership = membership;
     }
 
-    @Transactional(readOnly = true)
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public List<SpaceTag> list(UUID spaceId, UUID actorId) {
         membership.requireMember(spaceId, actorId);
         return tags.list(spaceId);
     }
 
-    @Transactional(readOnly = true)
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public List<SpaceTag> forTask(UUID spaceId, UUID actorId, UUID taskId) {
         if (taskId == null) {
             throw new TaskValidationException("taskId is required");
@@ -79,7 +80,7 @@ public class TaskTagService {
         return tag;
     }
 
-    @Transactional(readOnly = true)
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public long deletionImpact(UUID spaceId, UUID actorId, UUID tagId) {
         membership.requireOwner(spaceId, actorId);
         find(spaceId, tagId);
@@ -113,6 +114,7 @@ public class TaskTagService {
         if (spaceId == null || taskId == null || tagIds == null) {
             throw new TaskValidationException("spaceId, taskId and tagIds are required");
         }
+        membership.lockSpaceForMember(spaceId, actorId);
         statuses.lockInitialForRead(spaceId);
         var role = membership.requireMember(spaceId, actorId);
         if (role == TaskSpaceAccess.Role.GUEST) {
@@ -124,13 +126,23 @@ public class TaskTagService {
         if (!TaskEditingService.canEdit(task, actorId, role)) {
             throw new TaskAccessException("Task editing is not allowed");
         }
+        TaskChange event = TaskChange.updated(task, actorId, TaskChange.snapshot(task));
+        var target = replaceLocked(task, tagIds, event);
+        if (event.hasChanges()) {
+            changes.saveAndFlush(event);
+        }
+        return target;
+    }
+
+    List<SpaceTag> replaceLocked(Task task, List<UUID> tagIds, TaskChange event) {
+        UUID spaceId = task.getSpaceId();
+        UUID taskId = task.getId();
         var target = TaskTagSelection.resolve(tags, spaceId, tagIds);
         var previous = tags.forTask(spaceId, taskId);
         if (previous.equals(target)) {
             return List.copyOf(previous);
         }
 
-        TaskChange event = TaskChange.updated(task, actorId, TaskChange.snapshot(task));
         var targetSet = new HashSet<>(target);
         var previousSet = new HashSet<>(previous);
         for (var tag : previous) {
@@ -145,7 +157,6 @@ public class TaskTagService {
         }
         tags.replace(spaceId, taskId, target);
         task.markUpdated();
-        changes.saveAndFlush(event);
         return List.copyOf(target);
     }
 
@@ -153,6 +164,7 @@ public class TaskTagService {
         if (spaceId == null || actorId == null) {
             throw new TaskValidationException("spaceId and actorId are required");
         }
+        membership.lockSpaceForMember(spaceId, actorId);
         var initial = statuses.lockInitialForWrite(spaceId);
         membership.requireOwner(spaceId, actorId);
         if (initial.isEmpty()) {

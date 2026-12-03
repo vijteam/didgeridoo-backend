@@ -7,6 +7,9 @@ public interface TaskSpaceLifecycle {
     /** Returns the current number of tasks assigned to the user in this space. */
     long countAssignments(UUID spaceId, UUID userId);
 
+    /** Serializes membership changes with task writers until the workflow transaction ends. */
+    void lockTaskWrites(UUID spaceId);
+
     /**
      * Clears assignments and records history in the caller's transaction. The workflow must call
      * this before changing membership and keep the transaction open through that change.
