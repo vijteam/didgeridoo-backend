@@ -7,6 +7,7 @@ import static org.mockito.Mockito.when;
 
 import io.github.vijteam.didgeridoo.TestcontainersConfiguration;
 import io.github.vijteam.didgeridoo.shared.ApplicationException;
+import io.github.vijteam.didgeridoo.tasks.TaskSpaceFixtures;
 import io.github.vijteam.didgeridoo.tasks.api.StatusInitializer;
 import io.github.vijteam.didgeridoo.tasks.internal.error.TaskAccessException;
 import io.github.vijteam.didgeridoo.tasks.internal.error.TaskNotFoundException;
@@ -44,6 +45,7 @@ class TaskReadingTest {
                 actor,
                 actor.toString().substring(0, 20),
                 actor + "@test.example");
+        TaskSpaceFixtures.create(jdbc, space, actor);
         initializer.initialize(space);
         when(access.roleOf(space, actor)).thenReturn(TaskSpaceAccess.Role.OWNER);
         task =
@@ -67,6 +69,7 @@ class TaskReadingTest {
         assertThrows(TaskAccessException.class, () -> reading.get(space, actor, task));
         assertThrows(TaskAccessException.class, () -> reading.list(space, actor, 0, 20));
         UUID emptySpace = UUID.randomUUID();
+        TaskSpaceFixtures.create(jdbc, emptySpace);
         initializer.initialize(emptySpace);
         when(access.roleOf(emptySpace, actor)).thenReturn(null);
         assertThrows(TaskAccessException.class, () -> reading.list(emptySpace, actor, 0, 20));

@@ -10,6 +10,7 @@ import static org.mockito.Mockito.when;
 
 import io.github.vijteam.didgeridoo.TestcontainersConfiguration;
 import io.github.vijteam.didgeridoo.shared.ApplicationException;
+import io.github.vijteam.didgeridoo.tasks.TaskSpaceFixtures;
 import io.github.vijteam.didgeridoo.tasks.api.StatusInitializer;
 import io.github.vijteam.didgeridoo.tasks.internal.error.TaskAccessException;
 import io.github.vijteam.didgeridoo.tasks.internal.repository.TaskRepository;
@@ -50,6 +51,7 @@ class TaskCreationTest {
                 actor,
                 actor.toString().replace("-", "").substring(0, 20),
                 actor + "@test.example");
+        TaskSpaceFixtures.create(jdbc, space, actor);
         initializer.initialize(space);
         when(access.roleOf(space, actor)).thenReturn(TaskSpaceAccess.Role.MEMBER);
     }
@@ -121,6 +123,7 @@ class TaskCreationTest {
                 assignee,
                 assignee.toString().substring(0, 20),
                 assignee + "@test.example");
+        TaskSpaceFixtures.addMember(jdbc, space, assignee);
         when(access.roleOf(space, actor)).thenReturn(TaskSpaceAccess.Role.OWNER);
         when(access.roleOf(space, assignee)).thenReturn(TaskSpaceAccess.Role.MEMBER);
         UUID finalStatus =
@@ -160,6 +163,7 @@ class TaskCreationTest {
     @Test
     void rejectsStatusFromDifferentSpace() {
         UUID other = UUID.randomUUID();
+        TaskSpaceFixtures.create(jdbc, other);
         initializer.initialize(other);
         UUID status =
                 jdbc.queryForObject(

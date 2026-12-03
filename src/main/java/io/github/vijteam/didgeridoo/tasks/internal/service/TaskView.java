@@ -1,10 +1,12 @@
 package io.github.vijteam.didgeridoo.tasks.internal.service;
 
 import io.github.vijteam.didgeridoo.tasks.internal.model.AssignmentSource;
+import io.github.vijteam.didgeridoo.tasks.internal.model.SpaceTag;
 import io.github.vijteam.didgeridoo.tasks.internal.model.Task;
 import io.github.vijteam.didgeridoo.tasks.internal.model.TaskPriority;
 
 import java.time.Instant;
+import java.util.List;
 import java.util.UUID;
 
 /** Immutable snapshot; persistence entities stay inside tasks. */
@@ -21,8 +23,9 @@ public record TaskView(
         UUID assigneeId,
         AssignmentSource assignmentSource,
         Instant createdAt,
-        Instant updatedAt) {
-    static TaskView from(Task task) {
+        Instant updatedAt,
+        List<UUID> tagIds) {
+    static TaskView from(Task task, List<SpaceTag> tags) {
         return new TaskView(
                 task.getId(),
                 task.getSpaceId(),
@@ -36,6 +39,7 @@ public record TaskView(
                 task.getAssigneeId(),
                 task.getAssignmentSource(),
                 task.getCreatedAt(),
-                task.getUpdatedAt());
+                task.getUpdatedAt(),
+                tags.stream().map(SpaceTag::id).toList());
     }
 }

@@ -7,10 +7,12 @@ import io.github.vijteam.didgeridoo.spaces.api.SpaceQueries;
 import io.github.vijteam.didgeridoo.spaces.api.SpaceRenaming;
 import io.github.vijteam.didgeridoo.spaces.api.SpaceSummary;
 import io.github.vijteam.didgeridoo.workflows.internal.service.SpaceCreationWorkflow;
+import io.github.vijteam.didgeridoo.workflows.internal.service.SpaceMembershipWorkflow;
 
 import org.springframework.dao.DataAccessException;
 import org.springframework.http.ResponseEntity;
 import org.springframework.util.MultiValueMap;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
@@ -33,6 +35,7 @@ public class SpaceHttpController {
     private final SpaceQueries spaces;
     private final SpaceRenaming renaming;
     private final SpaceCreationWorkflow creation;
+    private final SpaceMembershipWorkflow membership;
     private final SpaceActorResolver actors;
     private final SpaceRequestParser parser;
 
@@ -40,11 +43,13 @@ public class SpaceHttpController {
             SpaceQueries spaces,
             SpaceRenaming renaming,
             SpaceCreationWorkflow creation,
+            SpaceMembershipWorkflow membership,
             SpaceActorResolver actors,
             SpaceRequestParser parser) {
         this.spaces = spaces;
         this.renaming = renaming;
         this.creation = creation;
+        this.membership = membership;
         this.actors = actors;
         this.parser = parser;
     }
@@ -94,6 +99,16 @@ public class SpaceHttpController {
         SpaceRequestParser.Create command = parser.create(body, requestKey, query);
         SpaceSummary result = creation.create(actor, command.requestId(), command.name());
         return ResponseEntity.created(URI.create("/api/v1/spaces/" + result.id())).body(result);
+    }
+
+    @DeleteMapping("/{spaceId}")
+    public ResponseEntity<Void> delete(
+            Principal principal,
+            @PathVariable String spaceId,
+            @RequestParam MultiValueMap<String, String> query) {
+        UUID actor = actors.requireUser(principal);
+        membership.deleteSpace(actor, parser.confirmedDeletion(spaceId, query));
+        return ResponseEntity.noContent().build();
     }
 
     @ExceptionHandler(DataAccessException.class)

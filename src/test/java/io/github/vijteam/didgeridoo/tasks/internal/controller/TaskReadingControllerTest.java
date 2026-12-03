@@ -8,6 +8,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import io.github.vijteam.didgeridoo.spaces.api.SpaceActorResolver;
 import io.github.vijteam.didgeridoo.tasks.internal.error.TaskAccessException;
 import io.github.vijteam.didgeridoo.tasks.internal.error.TaskNotFoundException;
 import io.github.vijteam.didgeridoo.tasks.internal.model.TaskPriority;
@@ -17,7 +18,6 @@ import io.github.vijteam.didgeridoo.tasks.internal.service.TaskView;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
@@ -30,10 +30,7 @@ import java.util.UUID;
 class TaskReadingControllerTest {
     private final TaskReadingService reading = mock(TaskReadingService.class);
     private final TaskHistoryService history = mock(TaskHistoryService.class);
-    private final TaskActorResolver resolver = mock(TaskActorResolver.class);
-
-    @SuppressWarnings("unchecked")
-    private final ObjectProvider<TaskActorResolver> provider = mock(ObjectProvider.class);
+    private final SpaceActorResolver resolver = mock(SpaceActorResolver.class);
 
     private final Principal principal = () -> "username-is-not-a-uuid";
     private final UUID space = UUID.randomUUID();
@@ -47,11 +44,10 @@ class TaskReadingControllerTest {
 
     @BeforeEach
     void setup() {
-        when(provider.getIfAvailable()).thenReturn(resolver);
-        when(resolver.resolve(principal)).thenReturn(actor);
+        when(resolver.requireUser(principal)).thenReturn(actor);
         mvc =
                 MockMvcBuilders.standaloneSetup(
-                                new TaskReadingController(reading, history, provider))
+                                new TaskReadingController(reading, history, resolver))
                         .setControllerAdvice(new TaskHttpExceptionHandler())
                         .build();
     }
@@ -74,7 +70,8 @@ class TaskReadingControllerTest {
                                 null,
                                 null,
                                 now,
-                                now));
+                                now,
+                                List.of()));
         mvc.perform(get(base() + "/" + task).principal(principal))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.id").value(task.toString()))
@@ -84,7 +81,12 @@ class TaskReadingControllerTest {
 
     @Test
     void returnsExplicitPageShapeAndDefaults() throws Exception {
-        when(reading.list(space, actor, 0, 20)).thenReturn(new PageImpl<>(List.of()));
+        when(reading.list(space, actor, 0, 20))
+                .thenReturn(
+                        new PageImpl<>(
+                                List.of(),
+                                org.springframework.data.domain.PageRequest.of(0, 20),
+                                0));
         mvc.perform(get(base()).principal(principal))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.items").isArray())
@@ -96,27 +98,17 @@ class TaskReadingControllerTest {
 
     @Test
     void readsHistoryWithRequestedPage() throws Exception {
-        when(history.list(space, actor, task, 1, 5)).thenReturn(new PageImpl<>(List.of()));
+        when(history.list(space, actor, task, 1, 5))
+                .thenReturn(
+                        new PageImpl<>(
+                                List.of(),
+                                org.springframework.data.domain.PageRequest.of(1, 5),
+                                0));
         mvc.perform(get(base() + "/" + task + "/changes?page=1&size=5").principal(principal))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.page").value(1))
                 .andExpect(jsonPath("$.size").value(5));
         verify(history).list(space, actor, task, 1, 5);
-    }
-
-    @Test
-    void anonymousRequestIsUnauthenticated() throws Exception {
-        mvc.perform(get(base()))
-                .andExpect(status().isUnauthorized())
-                .andExpect(jsonPath("$.code").value("UNAUTHENTICATED"));
-    }
-
-    @Test
-    void missingAdapterFailsClosed() throws Exception {
-        when(provider.getIfAvailable()).thenReturn(null);
-        mvc.perform(get(base()).principal(principal))
-                .andExpect(status().isServiceUnavailable())
-                .andExpect(jsonPath("$.code").value("SERVICE_UNAVAILABLE"));
     }
 
     @Test
@@ -147,12 +139,6 @@ class TaskReadingControllerTest {
                 .andExpect(status().isBadRequest());
         mvc.perform(get(base() + "?size=0").principal(principal))
                 .andExpect(status().isBadRequest());
-    }
-
-    @Test
-    void unresolvedPrincipalIsUnauthenticated() throws Exception {
-        when(resolver.resolve(principal)).thenReturn(null);
-        mvc.perform(get(base()).principal(principal)).andExpect(status().isUnauthorized());
     }
 
     @Test

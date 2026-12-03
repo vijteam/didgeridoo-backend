@@ -25,16 +25,19 @@ public class TaskStatusChangeService {
     private final TaskStatusRepository statuses;
     private final TaskChangeRepository changes;
     private final ObjectProvider<TaskSpaceAccess> access;
+    private final TaskSnapshots snapshots;
 
     public TaskStatusChangeService(
             TaskRepository tasks,
             TaskStatusRepository statuses,
             TaskChangeRepository changes,
-            ObjectProvider<TaskSpaceAccess> access) {
+            ObjectProvider<TaskSpaceAccess> access,
+            TaskSnapshots snapshots) {
         this.tasks = tasks;
         this.statuses = statuses;
         this.changes = changes;
         this.access = access;
+        this.snapshots = snapshots;
     }
 
     /** actorId must come from the authenticated caller. Status changes preserve assignment. */
@@ -42,13 +45,14 @@ public class TaskStatusChangeService {
         if (spaceId == null || actorId == null || taskId == null || statusId == null) {
             throw new TaskValidationException("spaceId, actorId, taskId and statusId are required");
         }
-        statuses.lockInitialForRead(spaceId);
         TaskSpaceAccess membership = access.getIfAvailable();
         if (membership == null) {
             throw new TaskDependencyException(
                     TaskDependencyException.Reason.SPACES_UNAVAILABLE,
                     "Spaces access adapter is not configured");
         }
+        membership.lockSpaceForMember(spaceId, actorId);
+        statuses.lockInitialForRead(spaceId);
         TaskSpaceAccess.Role role = membership.roleOf(spaceId, actorId);
         if (role == null) {
             throw new TaskAccessException(
@@ -76,12 +80,12 @@ public class TaskStatusChangeService {
                                         FieldErrorCode.INVALID_REFERENCE,
                                         "Status does not belong to this space"));
         if (statusId.equals(task.getStatusId())) {
-            return TaskView.from(task);
+            return snapshots.view(task);
         }
         var before = TaskChange.snapshot(task);
         task.changeStatus(statusId);
         tasks.saveAndFlush(task);
         changes.saveAndFlush(TaskChange.updated(task, actorId, before));
-        return TaskView.from(task);
+        return snapshots.view(task);
     }
 }

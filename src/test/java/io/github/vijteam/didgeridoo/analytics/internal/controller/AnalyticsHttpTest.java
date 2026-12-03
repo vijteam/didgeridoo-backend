@@ -294,11 +294,11 @@ class AnalyticsHttpTest {
                                     TransactionDefinition.PROPAGATION_REQUIRES_NEW);
                             writer.executeWithoutResult(
                                     transaction -> {
+                                        jdbc.update("DELETE FROM tasks WHERE space_id = ?", space);
                                         jdbc.update(
                                                 "DELETE FROM space_memberships WHERE space_id = ? AND user_id = ?",
                                                 space,
                                                 member);
-                                        jdbc.update("DELETE FROM tasks WHERE space_id = ?", space);
                                     });
                             return invocation.callRealMethod();
                         })

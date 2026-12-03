@@ -8,6 +8,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.github.vijteam.didgeridoo.TestcontainersConfiguration;
+import io.github.vijteam.didgeridoo.tasks.TaskSpaceFixtures;
 import io.github.vijteam.didgeridoo.tasks.internal.model.AssignmentSource;
 import io.github.vijteam.didgeridoo.tasks.internal.model.StatusKind;
 import io.github.vijteam.didgeridoo.tasks.internal.model.Task;
@@ -52,6 +53,7 @@ class TaskPersistenceTest {
                 userId,
                 "u" + userId.toString().replace("-", "").substring(0, 20),
                 userId + "@example.com");
+        TaskSpaceFixtures.create(jdbc, spaceId, userId);
         initial = statuses.saveAndFlush(new TaskStatus(spaceId, "New", StatusKind.INITIAL, 0));
     }
 
@@ -114,9 +116,10 @@ class TaskPersistenceTest {
 
     @Test
     void shouldRejectStatusFromAnotherSpace() {
+        UUID foreignSpace = UUID.randomUUID();
+        TaskSpaceFixtures.create(jdbc, foreignSpace);
         TaskStatus foreign =
-                statuses.saveAndFlush(
-                        new TaskStatus(UUID.randomUUID(), "Other", StatusKind.INITIAL, 0));
+                statuses.saveAndFlush(new TaskStatus(foreignSpace, "Other", StatusKind.INITIAL, 0));
         Task task = new Task(spaceId, userId, foreign.getId(), "Invalid");
         assertThrows(DataIntegrityViolationException.class, () -> tasks.saveAndFlush(task));
     }
@@ -178,16 +181,18 @@ class TaskPersistenceTest {
     }
 
     @Test
-    void shouldPersistWithoutForeignKeysToSpacesModuleTables() {
-        tasks.saveAndFlush(newTask());
-        assertEquals(
-                0L,
-                jdbc.queryForObject(
-                        "SELECT count(*) FROM pg_constraint"
-                                + " WHERE contype = 'f'"
-                                + " AND conrelid IN ('public.tasks'::regclass, 'public.task_statuses'::regclass)"
-                                + " AND confrelid IN ('public.spaces'::regclass, 'public.space_memberships'::regclass)",
-                        Long.class));
+    void shouldKeepAssigneesInTheSpaceTheyBelongTo() {
+        Task task = newTask();
+        task.assign(userId, AssignmentSource.DIRECT);
+        tasks.saveAndFlush(task);
+
+        assertThrows(
+                DataIntegrityViolationException.class,
+                () ->
+                        jdbc.update(
+                                "DELETE FROM space_memberships WHERE space_id=? AND user_id=?",
+                                spaceId,
+                                userId));
     }
 
     @Test

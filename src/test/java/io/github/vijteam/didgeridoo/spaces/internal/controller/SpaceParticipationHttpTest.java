@@ -427,15 +427,20 @@ class SpaceParticipationHttpTest {
     }
 
     @Test
-    void departureWaitsForConcurrentTagCreationWithoutBlockingItsForeignKey() throws Exception {
+    void departureWaitsForTagCreationAndThenRemovesTheTag() throws Exception {
         try (var executor = Executors.newSingleThreadExecutor()) {
             var departure =
                     transaction.execute(
                             status -> {
-                                jdbc.queryForObject(
-                                        "SELECT id FROM task_statuses WHERE space_id = ? AND kind = 'INITIAL' FOR UPDATE",
-                                        UUID.class,
-                                        space);
+                                var tag = tags.create(space, owner.getId(), "During departure");
+                                assertEquals("During departure", tag.name());
+                                assertEquals(
+                                        1L,
+                                        jdbc.queryForObject(
+                                                "SELECT count(*) FROM space_tags WHERE space_id = ? AND id = ?",
+                                                Long.class,
+                                                space,
+                                                tag.id()));
                                 int blocker =
                                         jdbc.queryForObject(
                                                 "SELECT pg_backend_pid()", Integer.class);
@@ -447,8 +452,6 @@ class SpaceParticipationHttpTest {
                                                                 UUID.randomUUID().toString(),
                                                                 "{}"));
                                 awaitRequestBlockedBy(blocker);
-                                jdbc.execute("SET LOCAL lock_timeout = '5s'");
-                                tags.create(space, owner.getId(), "During departure");
                                 return pending;
                             });
             departure

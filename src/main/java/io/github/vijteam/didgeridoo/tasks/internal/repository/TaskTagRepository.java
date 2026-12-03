@@ -6,7 +6,11 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -103,6 +107,31 @@ public class TaskTagRepository {
                 .param("task", taskId)
                 .query(SpaceTag.class)
                 .list();
+    }
+
+    public Map<UUID, List<SpaceTag>> forTasks(Collection<UUID> taskIds) {
+        if (taskIds.isEmpty()) {
+            return Map.of();
+        }
+        Map<UUID, List<SpaceTag>> result = new LinkedHashMap<>();
+        queries.sql(
+                        """
+                select t.task_id, s.id, s.name
+                from task_tags t
+                join space_tags s on s.space_id = t.space_id and s.id = t.tag_id
+                where t.task_id in (:ids)
+                order by t.task_id, s.name, s.id
+                """)
+                .param("ids", taskIds)
+                .query(
+                        row -> {
+                            UUID taskId = row.getObject("task_id", UUID.class);
+                            var tag =
+                                    new SpaceTag(
+                                            row.getObject("id", UUID.class), row.getString("name"));
+                            result.computeIfAbsent(taskId, id -> new ArrayList<>()).add(tag);
+                        });
+        return result;
     }
 
     public void replace(UUID spaceId, UUID taskId, List<SpaceTag> tags) {
