@@ -13,6 +13,7 @@ import io.github.vijteam.didgeridoo.tasks.internal.repository.TaskTagRepository;
 import io.github.vijteam.didgeridoo.tasks.internal.service.CreateTask;
 import io.github.vijteam.didgeridoo.tasks.internal.service.TaskCreationService;
 import io.github.vijteam.didgeridoo.tasks.internal.service.TaskReadingService;
+import io.github.vijteam.didgeridoo.tasks.internal.service.TaskSnapshots;
 import io.github.vijteam.didgeridoo.tasks.internal.service.TaskSpaceAccess;
 
 import org.junit.jupiter.api.Test;
@@ -32,7 +33,7 @@ class TaskErrorTest {
 
     @Test
     void missingAdapterHasTypedDependencyReason() {
-        var reading = new TaskReadingService(tasks, provider);
+        var reading = new TaskReadingService(tasks, provider, statuses, mock(TaskSnapshots.class));
         assertEquals(
                 TaskDependencyException.Reason.SPACES_UNAVAILABLE,
                 assertThrows(TaskDependencyException.class, () -> reading.list(space, actor, 0, 20))
@@ -42,7 +43,7 @@ class TaskErrorTest {
     @Test
     void outsiderIsDistinguishableFromForbiddenAction() {
         when(provider.getIfAvailable()).thenReturn(access);
-        var reading = new TaskReadingService(tasks, provider);
+        var reading = new TaskReadingService(tasks, provider, statuses, mock(TaskSnapshots.class));
         assertEquals(
                 TaskAccessException.Reason.NOT_MEMBER,
                 assertThrows(TaskAccessException.class, () -> reading.list(space, actor, 0, 20))
@@ -73,7 +74,7 @@ class TaskErrorTest {
     void missingTaskAndInvalidInputHaveDifferentTypes() {
         when(provider.getIfAvailable()).thenReturn(access);
         when(access.roleOf(space, actor)).thenReturn(TaskSpaceAccess.Role.MEMBER);
-        var reading = new TaskReadingService(tasks, provider);
+        var reading = new TaskReadingService(tasks, provider, statuses, mock(TaskSnapshots.class));
         assertThrows(
                 TaskNotFoundException.class, () -> reading.get(space, actor, UUID.randomUUID()));
         assertThrows(ApplicationException.class, () -> reading.list(space, actor, -1, 20));

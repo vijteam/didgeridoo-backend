@@ -18,6 +18,8 @@ import tools.jackson.databind.json.JsonMapper;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.format.DateTimeParseException;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 
@@ -25,7 +27,7 @@ import java.util.UUID;
 @Component
 public class TaskRequestParser {
     private static final Set<String> CONTENT =
-            Set.of("title", "description", "deadline", "priority", "assigneeCanEdit");
+            Set.of("title", "description", "deadline", "priority", "assigneeCanEdit", "tagIds");
     private static final Set<String> CREATE =
             Set.of(
                     "title",
@@ -34,7 +36,8 @@ public class TaskRequestParser {
                     "priority",
                     "assigneeCanEdit",
                     "statusId",
-                    "assigneeId");
+                    "assigneeId",
+                    "tagIds");
     private final JsonMapper mapper =
             JsonMapper.builder()
                     .enable(StreamReadFeature.STRICT_DUPLICATE_DETECTION)
@@ -50,7 +53,8 @@ public class TaskRequestParser {
                 root.has("priority") ? priority(root) : null,
                 root.has("statusId") ? uuid(root, "statusId", false) : null,
                 uuid(root, "assigneeId", true),
-                root.has("assigneeCanEdit") && permission(root));
+                root.has("assigneeCanEdit") && permission(root),
+                root.has("tagIds") ? uuidList(root, "tagIds") : List.of());
     }
 
     public TaskPatch patch(String body) {
@@ -62,11 +66,44 @@ public class TaskRequestParser {
                         : null,
                 root.has("deadline") ? TaskPatch.Field.of(deadline(root)) : null,
                 root.has("priority") ? TaskPatch.Field.of(priority(root)) : null,
-                root.has("assigneeCanEdit") ? TaskPatch.Field.of(permission(root)) : null);
+                root.has("assigneeCanEdit") ? TaskPatch.Field.of(permission(root)) : null,
+                root.has("tagIds") ? uuidList(root, "tagIds") : null);
     }
 
     public UUID status(String body) {
         return uuid(object(body, Set.of("statusId")), "statusId", false);
+    }
+
+    UUID assignee(String body) {
+        return uuid(object(body, Set.of("assigneeId")), "assigneeId", false);
+    }
+
+    String name(String body) {
+        return string(object(body, Set.of("name")), "name", false);
+    }
+
+    List<UUID> order(String body) {
+        return uuidList(object(body, Set.of("orderedIds")), "orderedIds");
+    }
+
+    private List<UUID> uuidList(JsonNode root, String field) {
+        JsonNode value = root.get(field);
+        if (value == null || !value.isArray()) {
+            throw new FieldValidationException(
+                    field, FieldErrorCode.INVALID_TYPE, "Expected an array of UUIDs");
+        }
+        List<UUID> ids = new ArrayList<>();
+        for (JsonNode element : value) {
+            if (!element.isTextual()) {
+                throw invalid(field);
+            }
+            ids.add(parseUuid(element.asString(), field));
+        }
+        return List.copyOf(ids);
+    }
+
+    public void claim(String body) {
+        object(body, Set.of());
     }
 
     private JsonNode object(String body, Set<String> allowed) {
@@ -127,6 +164,10 @@ public class TaskRequestParser {
         if (value == null) {
             return null;
         }
+        return parseUuid(value, field);
+    }
+
+    static UUID parseUuid(String value, String field) {
         try {
             UUID id = UUID.fromString(value);
             if (!id.toString().equalsIgnoreCase(value)) {
@@ -159,7 +200,7 @@ public class TaskRequestParser {
         }
     }
 
-    private FieldValidationException invalid(String field) {
+    private static FieldValidationException invalid(String field) {
         return new FieldValidationException(
                 field, FieldErrorCode.INVALID_FORMAT, "Invalid or unknown request field");
     }

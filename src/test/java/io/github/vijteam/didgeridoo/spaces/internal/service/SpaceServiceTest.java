@@ -12,6 +12,7 @@ import static org.mockito.Mockito.when;
 import io.github.vijteam.didgeridoo.identity.api.UserDirectory;
 import io.github.vijteam.didgeridoo.identity.api.UserSummary;
 import io.github.vijteam.didgeridoo.spaces.api.SpaceAccess;
+import io.github.vijteam.didgeridoo.spaces.api.SpaceName;
 import io.github.vijteam.didgeridoo.spaces.api.SpaceNotFoundException;
 import io.github.vijteam.didgeridoo.spaces.api.SpaceRole;
 import io.github.vijteam.didgeridoo.spaces.api.SpaceSummary;
@@ -39,6 +40,17 @@ class SpaceServiceTest {
     private final SpaceService service = new SpaceService(spaces, memberships, users, access);
     private final UUID actorId = UUID.randomUUID();
     private final UUID spaceId = UUID.randomUUID();
+
+    @Test
+    void renameRejectsNonMembersBeforeLockingSpace() {
+        when(memberships.existsByIdSpaceIdAndIdUserId(spaceId, actorId)).thenReturn(false);
+
+        assertThrows(
+                SpaceNotFoundException.class,
+                () -> service.rename(actorId, spaceId, new SpaceName("New name")));
+
+        verifyNoInteractions(spaces, access);
+    }
 
     @Test
     void shouldCreateSpaceAndOwnerForExistingUser() {

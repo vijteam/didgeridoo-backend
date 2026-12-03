@@ -6,6 +6,7 @@ import io.github.vijteam.didgeridoo.tasks.internal.error.TaskNotFoundException;
 import io.github.vijteam.didgeridoo.tasks.internal.error.TaskValidationException;
 import io.github.vijteam.didgeridoo.tasks.internal.model.Task;
 import io.github.vijteam.didgeridoo.tasks.internal.repository.TaskRepository;
+import io.github.vijteam.didgeridoo.tasks.internal.repository.TaskStatusRepository;
 
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Service;
@@ -17,10 +18,15 @@ import java.util.UUID;
 @Transactional
 public class TaskDeletionService {
     private final TaskRepository tasks;
+    private final TaskStatusRepository statuses;
     private final ObjectProvider<TaskSpaceAccess> access;
 
-    public TaskDeletionService(TaskRepository tasks, ObjectProvider<TaskSpaceAccess> access) {
+    public TaskDeletionService(
+            TaskRepository tasks,
+            TaskStatusRepository statuses,
+            ObjectProvider<TaskSpaceAccess> access) {
         this.tasks = tasks;
+        this.statuses = statuses;
         this.access = access;
     }
 
@@ -35,6 +41,8 @@ public class TaskDeletionService {
                     TaskDependencyException.Reason.SPACES_UNAVAILABLE,
                     "Spaces access adapter is not configured");
         }
+        membership.lockSpaceForMember(spaceId, actorId);
+        statuses.lockInitialForRead(spaceId);
         TaskSpaceAccess.Role role = membership.roleOf(spaceId, actorId);
         if (role == null) {
             throw new TaskAccessException(

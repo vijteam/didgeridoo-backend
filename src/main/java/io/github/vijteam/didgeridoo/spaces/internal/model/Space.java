@@ -48,6 +48,10 @@ public class Space {
         return name;
     }
 
+    public void rename(SpaceName name) {
+        this.name = name.value();
+    }
+
     public Instant getCreatedAt() {
         return createdAt;
     }

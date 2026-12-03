@@ -8,6 +8,7 @@ import static org.mockito.Mockito.when;
 
 import io.github.vijteam.didgeridoo.TestcontainersConfiguration;
 import io.github.vijteam.didgeridoo.shared.ApplicationException;
+import io.github.vijteam.didgeridoo.tasks.TaskSpaceFixtures;
 import io.github.vijteam.didgeridoo.tasks.api.StatusInitializer;
 import io.github.vijteam.didgeridoo.tasks.internal.error.TaskAccessException;
 import io.github.vijteam.didgeridoo.tasks.internal.error.TaskNotFoundException;
@@ -49,6 +50,7 @@ class TaskEditingTest {
         space = UUID.randomUUID();
         creator = user();
         other = user();
+        TaskSpaceFixtures.create(jdbc, space, creator, other);
         initializer.initialize(space);
         when(access.roleOf(space, creator)).thenReturn(TaskSpaceAccess.Role.MEMBER);
         when(access.roleOf(space, other)).thenReturn(TaskSpaceAccess.Role.MEMBER);
