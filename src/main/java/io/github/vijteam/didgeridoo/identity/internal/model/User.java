@@ -1,5 +1,7 @@
 package io.github.vijteam.didgeridoo.identity.internal.model;
 
+import io.github.vijteam.didgeridoo.identity.internal.validation.UserFieldValidator;
+
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.GeneratedValue;

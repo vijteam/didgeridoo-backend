@@ -16,6 +16,9 @@ public interface UserRepository extends JpaRepository<User, UUID> {
             nativeQuery = true)
     Optional<User> findByUsername(@Param("username") String username);
 
+    @Query(value = "SELECT * FROM users WHERE email = CAST(:email AS citext)", nativeQuery = true)
+    Optional<User> findByEmail(@Param("email") String email);
+
     @Query(
             value =
                     "SELECT EXISTS (SELECT 1 FROM users WHERE username = CAST(:username AS citext))",
