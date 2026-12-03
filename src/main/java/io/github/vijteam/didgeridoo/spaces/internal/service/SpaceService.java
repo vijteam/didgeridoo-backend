@@ -3,8 +3,10 @@ package io.github.vijteam.didgeridoo.spaces.internal.service;
 import io.github.vijteam.didgeridoo.identity.api.UserDirectory;
 import io.github.vijteam.didgeridoo.spaces.api.SpaceAccess;
 import io.github.vijteam.didgeridoo.spaces.api.SpaceCreation;
+import io.github.vijteam.didgeridoo.spaces.api.SpaceName;
 import io.github.vijteam.didgeridoo.spaces.api.SpaceNotFoundException;
 import io.github.vijteam.didgeridoo.spaces.api.SpaceQueries;
+import io.github.vijteam.didgeridoo.spaces.api.SpaceRenaming;
 import io.github.vijteam.didgeridoo.spaces.api.SpaceRole;
 import io.github.vijteam.didgeridoo.spaces.api.SpaceSummary;
 import io.github.vijteam.didgeridoo.spaces.internal.model.Space;
@@ -22,7 +24,7 @@ import java.util.UUID;
 
 @Service
 @Transactional(readOnly = true)
-public class SpaceService implements SpaceCreation, SpaceQueries {
+public class SpaceService implements SpaceCreation, SpaceQueries, SpaceRenaming {
     private final SpaceRepository spaces;
     private final SpaceMembershipRepository memberships;
     private final UserDirectory users;
@@ -53,6 +55,22 @@ public class SpaceService implements SpaceCreation, SpaceQueries {
         memberships.saveAndFlush(new SpaceMembership(saved.getId(), actorId, SpaceRole.OWNER));
 
         return toSummary(saved);
+    }
+
+    @Override
+    @Transactional
+    public SpaceSummary rename(UUID actorId, UUID spaceId, SpaceName name) {
+        requireActor(actorId);
+        if (!memberships.existsByIdSpaceIdAndIdUserId(spaceId, actorId)) {
+            throw new SpaceNotFoundException();
+        }
+        spaces.lockById(spaceId).orElseThrow(SpaceNotFoundException::new);
+        access.requireOwner(spaceId, actorId);
+
+        Space space = spaces.findById(spaceId).orElseThrow(SpaceNotFoundException::new);
+        space.rename(name);
+        spaces.flush();
+        return toSummary(space);
     }
 
     public SpaceSummary get(UUID actorId, UUID spaceId) {
