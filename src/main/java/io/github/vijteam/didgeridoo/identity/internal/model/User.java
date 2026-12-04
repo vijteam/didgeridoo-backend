@@ -1,5 +1,7 @@
 package io.github.vijteam.didgeridoo.identity.internal.model;
 
+import io.github.vijteam.didgeridoo.identity.internal.validation.UserFieldValidator;
+
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.GeneratedValue;
@@ -36,6 +38,9 @@ public class User {
     @Column(name = "email_verified_at")
     private Instant emailVerifiedAt;
 
+    @Column(name = "session_version", nullable = false)
+    private long sessionVersion;
+
     @Column(name = "avatar_storage_key", length = 500)
     private String avatarStorageKey;
 
@@ -66,6 +71,25 @@ public class User {
         this.displayName = UserFieldValidator.displayName(newDisplayName);
     }
 
+    public void changeAvatarStorageKey(UUID key) {
+        this.avatarStorageKey = key == null ? null : key.toString();
+    }
+
+    public void verifyEmail(Instant verifiedAt) {
+        this.emailVerifiedAt = verifiedAt;
+    }
+
+    public void replacePassword(String newPasswordHash) {
+        this.passwordHash = UserFieldValidator.passwordHash(newPasswordHash);
+        this.sessionVersion++;
+    }
+
+    public void changeVerifiedEmail(String newEmail, Instant verifiedAt) {
+        this.email = UserFieldValidator.email(newEmail);
+        this.emailVerifiedAt = verifiedAt;
+        this.sessionVersion++;
+    }
+
     public UUID getId() {
         return id;
     }
@@ -88,6 +112,10 @@ public class User {
 
     public Instant getEmailVerifiedAt() {
         return emailVerifiedAt;
+    }
+
+    public long getSessionVersion() {
+        return sessionVersion;
     }
 
     public String getAvatarStorageKey() {

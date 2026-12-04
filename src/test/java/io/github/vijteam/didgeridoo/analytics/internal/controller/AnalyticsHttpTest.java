@@ -353,8 +353,7 @@ class AnalyticsHttpTest {
     private static MockHttpSession session(UUID actor) {
         var security = SecurityContextHolder.createEmptyContext();
         security.setAuthentication(
-                UsernamePasswordAuthenticationToken.authenticated(
-                        username(actor), null, List.of()));
+                UsernamePasswordAuthenticationToken.authenticated(actor, null, List.of()));
         var session = new MockHttpSession();
         session.setAttribute(
                 HttpSessionSecurityContextRepository.SPRING_SECURITY_CONTEXT_KEY, security);

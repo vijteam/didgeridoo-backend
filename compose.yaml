@@ -8,11 +8,23 @@ services:
       DB_NAME: ${DB_NAME:?DB_NAME is required}
       DB_USER: ${DB_USER:?DB_USER is required}
       DB_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD is required}
+      ACCOUNT_TOKEN_HMAC_KEY: ${ACCOUNT_TOKEN_HMAC_KEY:-}
+      ACCOUNT_MAIL_FROM: ${ACCOUNT_MAIL_FROM:-no-reply@didgeridoo.test}
+      SMTP_HOST: mailpit
+      SMTP_PORT: "1025"
+      DIDGERIDOO_PWNED_PASSWORDS_DIR: /var/lib/didgeridoo/pwned-passwords
+      AVATAR_STORAGE_DIRECTORY: /var/lib/didgeridoo/avatars
+      AVATAR_PUBLIC_BASE_URL: ${AVATAR_PUBLIC_BASE_URL:-http://localhost:${APP_PORT:-8080}}
     ports:
       - "127.0.0.1:${APP_PORT:-8080}:8080"
+    volumes:
+      - avatar_data:/var/lib/didgeridoo/avatars
+      - ${DIDGERIDOO_PWNED_PASSWORDS_SOURCE:-pwned_passwords}:/var/lib/didgeridoo/pwned-passwords:ro
     depends_on:
       postgres:
         condition: service_healthy
+      mailpit:
+        condition: service_started
 
   postgres:
     image: postgres:17
@@ -36,5 +48,13 @@ services:
       retries: 10
       start_period: 10s
 
+  mailpit:
+    image: axllent/mailpit:v1.34.1
+    ports:
+      - "127.0.0.1:8025:8025"
+      - "127.0.0.1:1025:1025"
+
 volumes:
   postgres_data:
+  avatar_data:
+  pwned_passwords:

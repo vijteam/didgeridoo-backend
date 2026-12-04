@@ -58,12 +58,18 @@ class TaskMigrationTest {
                 user);
         Flyway flyway = latestMigration();
         flyway.migrate();
-        assertEquals("10", flyway.info().current().getVersion().toString());
+        assertEquals("11", flyway.info().current().getVersion().toString());
         assertEquals(
                 user,
                 jdbc.queryForObject(
                         "SELECT id FROM " + schema + ".users WHERE username = 'UpgradeUser'",
                         UUID.class));
+        assertEquals(
+                0L,
+                jdbc.queryForObject(
+                        "SELECT session_version FROM " + schema + ".users WHERE id = ?",
+                        Long.class,
+                        user));
     }
 
     @Test
@@ -98,7 +104,7 @@ class TaskMigrationTest {
                 "INSERT INTO " + schema + ".spaces(id,name) VALUES (?, 'Recovered parent')",
                 parent);
         flyway.migrate();
-        assertEquals("10", flyway.info().current().getVersion().toString());
+        assertEquals("11", flyway.info().current().getVersion().toString());
         assertEquals(
                 parent,
                 jdbc.queryForObject(

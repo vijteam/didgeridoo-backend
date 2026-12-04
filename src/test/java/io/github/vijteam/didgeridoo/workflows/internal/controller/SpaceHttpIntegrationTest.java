@@ -52,15 +52,15 @@ class SpaceHttpIntegrationTest {
         stranger =
                 users.saveAndFlush(
                         new User("s" + suffix, "Stranger", "s" + suffix + "@example.com", "hash"));
-        session = login(owner.getUsername());
+        session = login(owner.getId());
         name = "http-" + suffix;
     }
 
-    MockHttpSession login(String username) {
+    MockHttpSession login(UUID userId) {
         var security = SecurityContextHolder.createEmptyContext();
         security.setAuthentication(
                 UsernamePasswordAuthenticationToken.authenticated(
-                        username, null, java.util.List.of()));
+                        userId, null, java.util.List.of()));
         var session = new MockHttpSession();
         session.setAttribute(
                 HttpSessionSecurityContextRepository.SPRING_SECURITY_CONTEXT_KEY, security);
@@ -142,13 +142,10 @@ class SpaceHttpIntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.items").isEmpty())
                 .andExpect(jsonPath("$.totalElements").value(1));
-        mvc.perform(
-                        get("/api/v1/spaces")
-                                .session(login(stranger.getUsername()))
-                                .param("name", name))
+        mvc.perform(get("/api/v1/spaces").session(login(stranger.getId())).param("name", name))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.items").isEmpty());
-        mvc.perform(get("/api/v1/spaces/" + id).session(login(stranger.getUsername())))
+        mvc.perform(get("/api/v1/spaces/" + id).session(login(stranger.getId())))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.code").value("NOT_FOUND"));
         mvc.perform(get("/api/v1/spaces/" + UUID.randomUUID()).session(session))
@@ -160,7 +157,7 @@ class SpaceHttpIntegrationTest {
                     space,
                     stranger.getId(),
                     role);
-            mvc.perform(get("/api/v1/spaces/" + id).session(login(stranger.getUsername())))
+            mvc.perform(get("/api/v1/spaces/" + id).session(login(stranger.getId())))
                     .andExpect(status().isOk());
         }
     }
@@ -190,7 +187,7 @@ class SpaceHttpIntegrationTest {
                     .andExpect(status().isBadRequest());
         }
 
-        var otherSession = login(stranger.getUsername());
+        var otherSession = login(stranger.getId());
         mvc.perform(
                         delete(path)
                                 .session(otherSession)
@@ -418,7 +415,7 @@ class SpaceHttpIntegrationTest {
                                 .contentType("application/json")
                                 .content("{}"))
                 .andExpect(status().isForbidden());
-        mvc.perform(get("/api/v1/spaces").session(login("deleted-user")))
+        mvc.perform(get("/api/v1/spaces").session(login(UUID.randomUUID())))
                 .andExpect(status().isUnauthorized());
         assertEquals(
                 0,
@@ -534,7 +531,7 @@ class SpaceHttpIntegrationTest {
                 1,
                 jdbc.queryForObject(
                         "SELECT count(*) FROM spaces WHERE name=?", Integer.class, name));
-        submit(login(stranger.getUsername()), key, name).andExpect(status().isCreated());
+        submit(login(stranger.getId()), key, name).andExpect(status().isCreated());
         assertEquals(
                 2,
                 jdbc.queryForObject(
@@ -550,7 +547,7 @@ class SpaceHttpIntegrationTest {
             java.util.concurrent.Callable<String> request =
                     () -> {
                         start.await();
-                        return submit(login(owner.getUsername()), key, name)
+                        return submit(login(owner.getId()), key, name)
                                 .andExpect(status().isCreated())
                                 .andReturn()
                                 .getResponse()

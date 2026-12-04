@@ -1,4 +1,7 @@
 spring:
+  autoconfigure:
+    exclude: org.springframework.boot.security.autoconfigure.UserDetailsServiceAutoConfiguration
+
   application:
     name: didgeridoo
 
@@ -14,6 +17,35 @@ spring:
     hibernate:
       ddl-auto: validate
 
+  servlet:
+    multipart:
+      max-file-size: 5MB
+      max-request-size: 6MB
+
+  mail:
+    host: "${SMTP_HOST:localhost}"
+    port: "${SMTP_PORT:1025}"
+    default-encoding: UTF-8
+    username: "${SMTP_USERNAME:}"
+    password: "${SMTP_PASSWORD:}"
+    properties:
+      mail.from: "${ACCOUNT_MAIL_FROM:no-reply@didgeridoo.test}"
+      mail.smtp.localhost: "${SMTP_HELO_HOST:localhost}"
+      mail.smtp.auth: "${SMTP_AUTH:false}"
+      mail.smtp.starttls.enable: "${SMTP_STARTTLS:false}"
+      mail.smtp.starttls.required: "${SMTP_STARTTLS:false}"
+      mail.smtp.ssl.checkserveridentity: true
+      mail.smtp.connectiontimeout: 5000
+      mail.smtp.timeout: 5000
+      mail.smtp.writetimeout: 5000
 
 server:
   port: 8080
+  servlet:
+    session:
+      timeout: 1d
+      tracking-modes: cookie
+      cookie:
+        http-only: true
+        secure: true
+        same-site: lax
