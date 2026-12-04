@@ -87,8 +87,7 @@ class SpaceParticipationHttpTest {
     MockHttpSession login(User user) {
         var security = SecurityContextHolder.createEmptyContext();
         security.setAuthentication(
-                UsernamePasswordAuthenticationToken.authenticated(
-                        user.getUsername(), null, List.of()));
+                UsernamePasswordAuthenticationToken.authenticated(user.getId(), null, List.of()));
         var session = new MockHttpSession();
         session.setAttribute(
                 HttpSessionSecurityContextRepository.SPRING_SECURITY_CONTEXT_KEY, security);

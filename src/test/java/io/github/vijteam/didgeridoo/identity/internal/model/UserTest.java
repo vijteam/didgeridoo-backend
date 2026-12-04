@@ -4,7 +4,12 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
+import io.github.vijteam.didgeridoo.shared.ApiErrorCode;
+import io.github.vijteam.didgeridoo.shared.FieldErrorCode;
+import io.github.vijteam.didgeridoo.shared.FieldValidationException;
+
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.function.Executable;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.NullAndEmptySource;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -41,11 +46,8 @@ class UserTest {
     }
 
     @ParameterizedTest
-    @NullAndEmptySource
     @ValueSource(
             strings = {
-                "a",
-                "ab",
                 "1alex",
                 "alex.",
                 "alex_",
@@ -57,23 +59,46 @@ class UserTest {
                 "alex bob",
                 " alex",
                 "alex ",
-                "алекс",
-                "admin",
-                "ROOT",
-                "Support",
-                "SYSTEM",
-                "Didgeridoo"
+                "алекс"
             })
     void shouldRejectInvalidUsername(String username) {
-        assertThrows(
-                IllegalArgumentException.class,
+        assertFieldError(
+                "username",
+                FieldErrorCode.INVALID_FORMAT,
+                () -> createUser(username, "Alex", "alex@example.com"));
+    }
+
+    @Test
+    void shouldRequireUsername() {
+        assertFieldError(
+                "username",
+                FieldErrorCode.REQUIRED,
+                () -> createUser(null, "Alex", "alex@example.com"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"", "a", "ab"})
+    void shouldRejectShortUsername(String username) {
+        assertFieldError(
+                "username",
+                FieldErrorCode.TOO_SHORT,
+                () -> createUser(username, "Alex", "alex@example.com"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"admin", "ROOT", "Support", "SYSTEM", "Didgeridoo"})
+    void shouldRejectReservedUsername(String username) {
+        assertFieldError(
+                "username",
+                FieldErrorCode.RESERVED,
                 () -> createUser(username, "Alex", "alex@example.com"));
     }
 
     @Test
     void shouldRejectUsernameLongerThan30Characters() {
-        assertThrows(
-                IllegalArgumentException.class,
+        assertFieldError(
+                "username",
+                FieldErrorCode.TOO_LONG,
                 () -> createUser("a".repeat(31), "Alex", "alex@example.com"));
     }
 
@@ -90,7 +115,7 @@ class UserTest {
     void shouldKeepUsernameAfterInvalidChange() {
         User user = createUser("Alex_123", "Alex", "alex@example.com");
 
-        assertThrows(IllegalArgumentException.class, () -> user.changeUsername("admin"));
+        assertFieldError("username", FieldErrorCode.RESERVED, () -> user.changeUsername("admin"));
 
         assertEquals("Alex_123", user.getUsername());
     }
@@ -130,18 +155,27 @@ class UserTest {
     }
 
     @ParameterizedTest
-    @NullAndEmptySource
-    @ValueSource(strings = {" ", "   ", "\u00A0"})
+    @ValueSource(strings = {"", " ", "   ", "\u00A0"})
     void shouldRejectEmptyDisplayName(String displayName) {
-        assertThrows(
-                IllegalArgumentException.class,
+        assertFieldError(
+                "displayName",
+                FieldErrorCode.BLANK,
                 () -> createUser("alex", displayName, "alex@example.com"));
     }
 
     @Test
+    void shouldRequireDisplayName() {
+        assertFieldError(
+                "displayName",
+                FieldErrorCode.REQUIRED,
+                () -> createUser("alex", null, "alex@example.com"));
+    }
+
+    @Test
     void shouldRejectDisplayNameLongerThan100CodePoints() {
-        assertThrows(
-                IllegalArgumentException.class,
+        assertFieldError(
+                "displayName",
+                FieldErrorCode.TOO_LONG,
                 () -> createUser("alex", "😀".repeat(101), "alex@example.com"));
     }
 
@@ -150,8 +184,9 @@ class UserTest {
     void shouldRejectControlCharactersInDisplayName(int codePoint) {
         String displayName = "Alex" + new String(Character.toChars(codePoint));
 
-        assertThrows(
-                IllegalArgumentException.class,
+        assertFieldError(
+                "displayName",
+                FieldErrorCode.INVALID_FORMAT,
                 () -> createUser("alex", displayName, "alex@example.com"));
     }
 
@@ -164,8 +199,9 @@ class UserTest {
     void shouldRejectAllBidiControlCharactersInDisplayName(int codePoint) {
         String displayName = "Alex" + new String(Character.toChars(codePoint));
 
-        assertThrows(
-                IllegalArgumentException.class,
+        assertFieldError(
+                "displayName",
+                FieldErrorCode.INVALID_FORMAT,
                 () -> createUser("alex", displayName, "alex@example.com"));
     }
 
@@ -182,7 +218,7 @@ class UserTest {
     void shouldKeepDisplayNameAfterInvalidChange() {
         User user = createUser("alex", "Alex", "alex@example.com");
 
-        assertThrows(IllegalArgumentException.class, () -> user.changeDisplayName("   "));
+        assertFieldError("displayName", FieldErrorCode.BLANK, () -> user.changeDisplayName("   "));
 
         assertEquals("Alex", user.getDisplayName());
     }
@@ -209,14 +245,18 @@ class UserTest {
                 "a".repeat(64) + "@" + "b".repeat(63) + "." + "c".repeat(63) + "." + "d".repeat(62);
 
         assertEquals(255, email.length());
-        assertThrows(IllegalArgumentException.class, () -> createUser("alex", "Alex", email));
+        assertFieldError("email", FieldErrorCode.TOO_LONG, () -> createUser("alex", "Alex", email));
     }
 
     @ParameterizedTest
-    @NullAndEmptySource
-    @ValueSource(strings = {" ", "  \u00A0 "})
+    @ValueSource(strings = {"", " ", "  \u00A0 "})
     void shouldRejectEmptyEmail(String email) {
-        assertThrows(IllegalArgumentException.class, () -> createUser("alex", "Alex", email));
+        assertFieldError("email", FieldErrorCode.BLANK, () -> createUser("alex", "Alex", email));
+    }
+
+    @Test
+    void shouldRequireEmail() {
+        assertFieldError("email", FieldErrorCode.REQUIRED, () -> createUser("alex", "Alex", null));
     }
 
     @ParameterizedTest
@@ -232,7 +272,18 @@ class UserTest {
                 "алекс@example.com"
             })
     void shouldRejectInvalidEmailFormat(String email) {
-        assertThrows(IllegalArgumentException.class, () -> createUser("alex", "Alex", email));
+        assertFieldError(
+                "email", FieldErrorCode.INVALID_FORMAT, () -> createUser("alex", "Alex", email));
+    }
+
+    private static void assertFieldError(
+            String field, FieldErrorCode code, Executable invalidOperation) {
+        var error = assertThrows(FieldValidationException.class, invalidOperation);
+        assertEquals(ApiErrorCode.VALIDATION_FAILED, error.getCode());
+        assertEquals(1, error.getViolations().size());
+        var violation = error.getViolations().getFirst();
+        assertEquals(field, violation.field());
+        assertEquals(code, violation.code());
     }
 
     @Test

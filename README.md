@@ -12,7 +12,7 @@
 [![Spring Boot](docs/badges/spring-boot.svg)](pom.xml)
 [![Web MVC](docs/badges/web-mvc.svg)](src/main/java/io/github/vijteam/didgeridoo/tasks/internal/controller/TaskReadingController.java)
 [![Spring Modulith](docs/badges/spring-modulith.svg)](src/test/java/io/github/vijteam/didgeridoo/ModularityTest.java)
-[![Spring Security](docs/badges/spring-security.svg)](src/main/java/io/github/vijteam/didgeridoo/workflows/internal/controller/SpaceSessionSecurity.java)
+[![Spring Security](docs/badges/spring-security.svg)](src/main/java/io/github/vijteam/didgeridoo/infrastructure/internal/security/ApiSessionSecurity.java)
 
 [![PostgreSQL 17](docs/badges/postgresql-17.svg)](compose.yaml)
 [![Spring Data JPA](docs/badges/spring-data-jpa.svg)](src/main/java/io/github/vijteam/didgeridoo/tasks/internal/repository/TaskRepository.java)
@@ -21,7 +21,7 @@
 [![Транзакции](docs/badges/transactions.svg)](src/main/java/io/github/vijteam/didgeridoo/workflows/internal/service/SpaceCreationWorkflow.java)
 
 [![REST API](docs/badges/rest-api.svg)](#api)
-[![CSRF](docs/badges/csrf.svg)](src/main/java/io/github/vijteam/didgeridoo/workflows/internal/controller/SpaceSessionSecurity.java)
+[![CSRF](docs/badges/csrf.svg)](src/main/java/io/github/vijteam/didgeridoo/infrastructure/internal/security/ApiSessionSecurity.java)
 [![JSON](docs/badges/json.svg)](src/test/java/io/github/vijteam/didgeridoo/tasks/internal/controller/TaskRequestParserTest.java)
 [![История задач](docs/badges/task-history.svg)](src/main/java/io/github/vijteam/didgeridoo/tasks/internal/service/TaskHistoryService.java)
 [![Теги задач](docs/badges/task-tags.svg)](src/test/java/io/github/vijteam/didgeridoo/tasks/internal/service/TaskTagTest.java)
@@ -58,6 +58,10 @@
 <a name="api"></a>
 
 ## Пример API
+
+Для регистрации и смены пароля заполните локальный каталог диапазонов [Pwned Passwords](https://haveibeenpwned.com/cli) файлами `PREFIX.txt` со строками `SUFFIX:COUNT`. Для запуска Java на хосте задайте `DIDGERIDOO_PWNED_PASSWORDS_DIR`. Для Compose задайте `DIDGERIDOO_PWNED_PASSWORDS_SOURCE` абсолютным путём к каталогу. Контейнер подключает его только для чтения. При отсутствии нужного диапазона обязательная проверка возвращает `503 SERVICE_UNAVAILABLE`.
+
+Для отправки кодов укажите `ACCOUNT_TOKEN_HMAC_KEY` со случайным ключом в Base64 длиной от 32 байт до кодирования. В локальном Compose письма доступны в Mailpit на `http://localhost:8025`. Хранилище аватаров использует постоянный том `avatar_data`. Если приложение доступно по другому адресу, задайте `AVATAR_PUBLIC_BASE_URL`.
 
 На свежей базе можно проверить маршрут списка задач без тестовых аккаунтов. Отправьте запрос с примером UUID пространства:
 

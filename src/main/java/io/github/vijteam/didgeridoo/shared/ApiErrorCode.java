@@ -5,6 +5,7 @@ public enum ApiErrorCode {
     // 400 Bad Request
     VALIDATION_FAILED,
     MALFORMED_JSON,
+    INVALID_ACCOUNT_CODE,
 
     // 401 Unauthorized
     INVALID_CREDENTIALS,
@@ -26,12 +27,17 @@ public enum ApiErrorCode {
     LAST_OWNER,
     MEMBERSHIP_CHANGE_CONFLICT,
     TASK_ASSIGNMENT_CONFLICT,
+    EMAIL_UNAVAILABLE,
+    EMAIL_NOT_VERIFIED,
 
     // 413 Payload Too Large
     PAYLOAD_TOO_LARGE,
 
     // 415 Unsupported Media Type
     UNSUPPORTED_MEDIA_TYPE,
+
+    // 429 Too Many Requests
+    ACCOUNT_CODE_RATE_LIMITED,
 
     // 500 Internal Server Error
     INTERNAL_ERROR,

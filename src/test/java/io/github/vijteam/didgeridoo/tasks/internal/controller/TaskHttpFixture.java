@@ -83,7 +83,7 @@ abstract class TaskHttpFixture {
     MockHttpSession session(UUID user) {
         var security = SecurityContextHolder.createEmptyContext();
         security.setAuthentication(
-                UsernamePasswordAuthenticationToken.authenticated(username(user), null, List.of()));
+                UsernamePasswordAuthenticationToken.authenticated(user, null, List.of()));
         var session = new MockHttpSession();
         session.setAttribute(
                 HttpSessionSecurityContextRepository.SPRING_SECURITY_CONTEXT_KEY, security);
