@@ -1,0 +1,555 @@
+{
+  "info": {
+    "name": "Didgeridoo · Командные задачи",
+    "description": "Запускайте коллекцию целиком через Run collection на локальном стенде из README. Каждый прогон создаёт нового пользователя и пространство. Сессия, CSRF-токен и идентификаторы живут только до конца прогона.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://localhost:8080/api/v1",
+      "type": "string"
+    }
+  ],
+  "item": [
+    {
+      "name": "01. Получить сессию и CSRF-токен",
+      "protocolProfileBehavior": {
+        "disableCookies": true
+      },
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/auth/csrf"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Сервер выдал сессию и токен', () => {",
+              "    pm.response.to.have.status(200);",
+              "    const cookie = pm.response.headers.get('Set-Cookie').split(';')[0];",
+              "    pm.expect(cookie).to.match(/^JSESSIONID=.+$/);",
+              "    pm.variables.set('session', cookie);",
+              "    const token = pm.response.json().token;",
+              "    pm.expect(token).to.be.a('string').and.not.empty;",
+              "    pm.variables.set('csrf', token);",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "02. Зарегистрироваться",
+      "protocolProfileBehavior": {
+        "disableCookies": true
+      },
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/auth/register",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"username\": \"{{username}}\",\n  \"displayName\": \"Организатор\",\n  \"email\": \"{{username}}@example.test\",\n  \"password\": \"Didgeridoo-Demo-25!\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "header": [
+          {
+            "key": "Cookie",
+            "value": "{{session}}"
+          },
+          {
+            "key": "X-CSRF-TOKEN",
+            "value": "{{csrf}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ]
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const suffix = pm.variables.replaceIn('{{$guid}}').slice(-12);",
+              "pm.variables.set('username', 'demo' + suffix);"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Новый пользователь вошёл в систему', () => {",
+              "    pm.response.to.have.status(201);",
+              "    const user = pm.response.json();",
+              "    pm.expect(user.username).to.equal(pm.variables.get('username'));",
+              "    pm.variables.set('userId', user.id);",
+              "    const cookie = pm.response.headers.get('Set-Cookie').split(';')[0];",
+              "    pm.expect(cookie).to.match(/^JSESSIONID=.+$/);",
+              "    pm.variables.set('session', cookie);",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "03. Обновить CSRF-токен после регистрации",
+      "protocolProfileBehavior": {
+        "disableCookies": true
+      },
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/auth/csrf",
+        "header": [
+          {
+            "key": "Cookie",
+            "value": "{{session}}"
+          }
+        ]
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Токен привязан к новой сессии', () => {",
+              "    pm.response.to.have.status(200);",
+              "    const token = pm.response.json().token;",
+              "    pm.expect(token).to.be.a('string').and.not.empty;",
+              "    pm.variables.set('csrf', token);",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "04. Создать пространство «Студенческий хакатон»",
+      "protocolProfileBehavior": {
+        "disableCookies": true
+      },
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/spaces",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"name\": \"Студенческий хакатон\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "header": [
+          {
+            "key": "Cookie",
+            "value": "{{session}}"
+          },
+          {
+            "key": "X-CSRF-TOKEN",
+            "value": "{{csrf}}"
+          },
+          {
+            "key": "Idempotency-Key",
+            "value": "{{$guid}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ]
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Пространство создано', () => {",
+              "    pm.response.to.have.status(201);",
+              "    const space = pm.response.json();",
+              "    pm.expect(space.id).to.be.a('string').and.not.empty;",
+              "    pm.variables.set('spaceId', space.id);",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "05. Задача «Забронировать аудиторию»",
+      "protocolProfileBehavior": {
+        "disableCookies": true
+      },
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/spaces/{{spaceId}}/tasks",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"title\": \"Забронировать аудиторию\",\n  \"priority\": \"HIGH\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "header": [
+          {
+            "key": "Cookie",
+            "value": "{{session}}"
+          },
+          {
+            "key": "X-CSRF-TOKEN",
+            "value": "{{csrf}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ]
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Задача добавлена в это пространство', () => {",
+              "    pm.response.to.have.status(201);",
+              "    const task = pm.response.json();",
+              "    pm.expect(task.spaceId).to.equal(pm.variables.get('spaceId'));",
+              "    pm.expect(task.id).to.be.a('string').and.not.empty;",
+              "    pm.variables.set('roomId', task.id);",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "06. Задача «Напечатать афиши»",
+      "protocolProfileBehavior": {
+        "disableCookies": true
+      },
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/spaces/{{spaceId}}/tasks",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"title\": \"Напечатать афиши\",\n  \"priority\": \"MEDIUM\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "header": [
+          {
+            "key": "Cookie",
+            "value": "{{session}}"
+          },
+          {
+            "key": "X-CSRF-TOKEN",
+            "value": "{{csrf}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ]
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Задача добавлена в это пространство', () => {",
+              "    pm.response.to.have.status(201);",
+              "    const task = pm.response.json();",
+              "    pm.expect(task.spaceId).to.equal(pm.variables.get('spaceId'));",
+              "    pm.expect(task.id).to.be.a('string').and.not.empty;",
+              "    pm.variables.set('posterId', task.id);",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "07. Задача «Пригласить жюри»",
+      "protocolProfileBehavior": {
+        "disableCookies": true
+      },
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/spaces/{{spaceId}}/tasks",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"title\": \"Пригласить жюри\",\n  \"priority\": \"HIGH\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "header": [
+          {
+            "key": "Cookie",
+            "value": "{{session}}"
+          },
+          {
+            "key": "X-CSRF-TOKEN",
+            "value": "{{csrf}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ]
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Задача добавлена в это пространство', () => {",
+              "    pm.response.to.have.status(201);",
+              "    const task = pm.response.json();",
+              "    pm.expect(task.spaceId).to.equal(pm.variables.get('spaceId'));",
+              "    pm.expect(task.id).to.be.a('string').and.not.empty;",
+              "    pm.variables.set('juryId', task.id);",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "08. Взять бронирование аудитории на себя",
+      "protocolProfileBehavior": {
+        "disableCookies": true
+      },
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/spaces/{{spaceId}}/tasks/{{roomId}}/claim",
+        "body": {
+          "mode": "raw",
+          "raw": "{}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "header": [
+          {
+            "key": "Cookie",
+            "value": "{{session}}"
+          },
+          {
+            "key": "X-CSRF-TOKEN",
+            "value": "{{csrf}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ]
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Исполнителем стал текущий пользователь', () => {",
+              "    pm.response.to.have.status(200);",
+              "    const task = pm.response.json();",
+              "    pm.expect(task.id).to.equal(pm.variables.get('roomId'));",
+              "    pm.expect(task.assigneeId).to.equal(pm.variables.get('userId'));",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "09. Показать все три задачи",
+      "protocolProfileBehavior": {
+        "disableCookies": true
+      },
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/spaces/{{spaceId}}/tasks",
+        "header": [
+          {
+            "key": "Cookie",
+            "value": "{{session}}"
+          }
+        ]
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('В списке ровно три созданные задачи', () => {",
+              "    pm.response.to.have.status(200);",
+              "    const page = pm.response.json();",
+              "    const ids = ['roomId', 'posterId', 'juryId'].map(key => pm.variables.get(key));",
+              "    pm.expect(page.totalElements).to.equal(3);",
+              "    pm.expect(page.items.map(task => task.id)).to.have.members(ids);",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "10. Удалить задачу о печати афиш",
+      "protocolProfileBehavior": {
+        "disableCookies": true
+      },
+      "request": {
+        "method": "DELETE",
+        "url": "{{baseUrl}}/spaces/{{spaceId}}/tasks/{{posterId}}?confirm=true",
+        "header": [
+          {
+            "key": "Cookie",
+            "value": "{{session}}"
+          },
+          {
+            "key": "X-CSRF-TOKEN",
+            "value": "{{csrf}}"
+          }
+        ]
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Удаление подтверждено', () => {",
+              "    pm.response.to.have.status(204);",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "11. Проверить оставшиеся задачи",
+      "protocolProfileBehavior": {
+        "disableCookies": true
+      },
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/spaces/{{spaceId}}/tasks",
+        "header": [
+          {
+            "key": "Cookie",
+            "value": "{{session}}"
+          }
+        ]
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Остались только аудитория и жюри', () => {",
+              "    pm.response.to.have.status(200);",
+              "    const page = pm.response.json();",
+              "    const ids = [pm.variables.get('roomId'), pm.variables.get('juryId')];",
+              "    pm.expect(page.totalElements).to.equal(2);",
+              "    pm.expect(page.items.map(task => task.id)).to.have.members(ids);",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "12. Сверить статистику пространства",
+      "protocolProfileBehavior": {
+        "disableCookies": true
+      },
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/spaces/{{spaceId}}/analytics",
+        "header": [
+          {
+            "key": "Cookie",
+            "value": "{{session}}"
+          }
+        ]
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Аналитика учитывает обе оставшиеся задачи', () => {",
+              "    pm.response.to.have.status(200);",
+              "    const stats = pm.response.json();",
+              "    pm.expect(stats.total).to.equal(2);",
+              "    pm.expect(stats.statuses.reduce((sum, status) => sum + status.count, 0)).to.equal(2);",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "13. Выйти из аккаунта",
+      "protocolProfileBehavior": {
+        "disableCookies": true
+      },
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/auth/logout",
+        "header": [
+          {
+            "key": "Cookie",
+            "value": "{{session}}"
+          },
+          {
+            "key": "X-CSRF-TOKEN",
+            "value": "{{csrf}}"
+          }
+        ]
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Сессия завершена', () => {",
+              "    pm.response.to.have.status(204);",
+              "});"
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}
