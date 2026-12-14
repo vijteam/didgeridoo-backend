@@ -52,6 +52,7 @@ Thumbs.db
 !/docs/
 /docs/*
 !/docs/development.md
+!/docs/openapi.yaml
 !/docs/brand/
 /docs/brand/*
 !/docs/brand/cover.png
