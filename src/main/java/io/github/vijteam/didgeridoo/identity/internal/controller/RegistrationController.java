@@ -61,7 +61,7 @@ public class RegistrationController {
             throw new IdentityException(
                     ApiErrorCode.INTERNAL_ERROR, "Не удалось зарегистрировать пользователя");
         }
-        sessions.start(user.getId(), user.getSessionVersion(), request, response);
+        sessions.start(user.getId(), request, response);
         return ResponseEntity.status(HttpStatus.CREATED).body(UserResponse.from(user, avatarUrls));
     }
 }

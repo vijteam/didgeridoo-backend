@@ -1,6 +1,6 @@
 package io.github.vijteam.didgeridoo.infrastructure.internal.security;
 
-import io.github.vijteam.didgeridoo.identity.api.AccountSessionVersions;
+import io.github.vijteam.didgeridoo.identity.api.AccountExistence;
 
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
@@ -14,10 +14,10 @@ import java.io.IOException;
 import java.util.UUID;
 
 final class RevokedAccountSessionFilter extends OncePerRequestFilter {
-    private final AccountSessionVersions versions;
+    private final AccountExistence accounts;
 
-    RevokedAccountSessionFilter(AccountSessionVersions versions) {
-        this.versions = versions;
+    RevokedAccountSessionFilter(AccountExistence accounts) {
+        this.accounts = accounts;
     }
 
     @Override
@@ -26,9 +26,7 @@ final class RevokedAccountSessionFilter extends OncePerRequestFilter {
             throws IOException, ServletException {
         var authentication = SecurityContextHolder.getContext().getAuthentication();
         if (authentication != null && authentication.getPrincipal() instanceof UUID userId) {
-            // Sessions issued before the version column was introduced belong to version zero.
-            long version = authentication.getDetails() instanceof Long value ? value : 0L;
-            if (!versions.isCurrent(userId, version)) {
+            if (!accounts.exists(userId)) {
                 var session = request.getSession(false);
                 if (session != null) {
                     try {

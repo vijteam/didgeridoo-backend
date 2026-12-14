@@ -1,6 +1,6 @@
 package io.github.vijteam.didgeridoo.infrastructure.internal.security;
 
-import io.github.vijteam.didgeridoo.identity.api.AccountSessionVersions;
+import io.github.vijteam.didgeridoo.identity.api.AccountExistence;
 import io.github.vijteam.didgeridoo.shared.ApiErrorCode;
 import io.github.vijteam.didgeridoo.shared.web.ApiError;
 
@@ -101,7 +101,7 @@ class ApiSessionSecurity {
             SecurityContextRepository contexts,
             CsrfTokenRepository tokens,
             CsrfTokenRequestHandler requestHandler,
-            AccountSessionVersions versions,
+            AccountExistence accounts,
             ObjectMapper mapper)
             throws Exception {
         var paths = PathPatternRequestMatcher.withDefaults();
@@ -115,7 +115,7 @@ class ApiSessionSecurity {
 
         http.securityMatcher(paths.matcher("/api/v1/**"))
                 .securityContext(security -> security.securityContextRepository(contexts))
-                .addFilterBefore(new RevokedAccountSessionFilter(versions), CsrfFilter.class)
+                .addFilterBefore(new RevokedAccountSessionFilter(accounts), CsrfFilter.class)
                 .authorizeHttpRequests(
                         requests ->
                                 requests.requestMatchers(

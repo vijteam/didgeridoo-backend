@@ -35,9 +35,6 @@ public class User {
     @Column(name = "password_hash", nullable = false, length = 255)
     private String passwordHash;
 
-    @Column(name = "session_version", nullable = false)
-    private long sessionVersion;
-
     @Column(name = "avatar_storage_key", length = 500)
     private String avatarStorageKey;
 
@@ -90,10 +87,6 @@ public class User {
 
     public String getPasswordHash() {
         return passwordHash;
-    }
-
-    public long getSessionVersion() {
-        return sessionVersion;
     }
 
     public String getAvatarStorageKey() {
