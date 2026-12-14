@@ -34,5 +34,4 @@ final class IdentityRequest {
             throw new FieldValidationException(violations);
         }
     }
-
 }

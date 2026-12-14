@@ -93,6 +93,16 @@ class IdentitySessionHttpTest {
     }
 
     @Test
+    void deletedAccountCannotUseExistingSession() throws Exception {
+        var account = newAccount();
+        var registration = register(account, grant(null));
+        var user = json(registration, 201);
+        var session = grant(cookie(registration));
+        users.deleteById(UUID.fromString(user.get("id").asString()));
+        assertError(get(ME, session), 401, "UNAUTHENTICATED");
+    }
+
+    @Test
     void loginAcceptsUsernameOrEmailAndPreservesPasswordWhitespace() throws Exception {
         var account = newAccount();
         var registered = register(account, grant(null));

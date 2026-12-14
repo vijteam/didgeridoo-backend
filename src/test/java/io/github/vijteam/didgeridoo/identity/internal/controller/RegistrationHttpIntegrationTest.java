@@ -221,5 +221,4 @@ class RegistrationHttpIntegrationTest {
     private JsonNode responseBody(MvcResult result) throws Exception {
         return mapper.readTree(result.getResponse().getContentAsByteArray());
     }
-
 }
