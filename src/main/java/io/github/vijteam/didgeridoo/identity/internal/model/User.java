@@ -35,9 +35,6 @@ public class User {
     @Column(name = "password_hash", nullable = false, length = 255)
     private String passwordHash;
 
-    @Column(name = "email_verified_at")
-    private Instant emailVerifiedAt;
-
     @Column(name = "session_version", nullable = false)
     private long sessionVersion;
 
@@ -75,21 +72,6 @@ public class User {
         this.avatarStorageKey = key == null ? null : key.toString();
     }
 
-    public void verifyEmail(Instant verifiedAt) {
-        this.emailVerifiedAt = verifiedAt;
-    }
-
-    public void replacePassword(String newPasswordHash) {
-        this.passwordHash = UserFieldValidator.passwordHash(newPasswordHash);
-        this.sessionVersion++;
-    }
-
-    public void changeVerifiedEmail(String newEmail, Instant verifiedAt) {
-        this.email = UserFieldValidator.email(newEmail);
-        this.emailVerifiedAt = verifiedAt;
-        this.sessionVersion++;
-    }
-
     public UUID getId() {
         return id;
     }
@@ -108,10 +90,6 @@ public class User {
 
     public String getPasswordHash() {
         return passwordHash;
-    }
-
-    public Instant getEmailVerifiedAt() {
-        return emailVerifiedAt;
     }
 
     public long getSessionVersion() {

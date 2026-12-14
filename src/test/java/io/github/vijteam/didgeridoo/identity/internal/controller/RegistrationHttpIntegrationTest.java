@@ -13,10 +13,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import io.github.vijteam.didgeridoo.TestcontainersConfiguration;
 import io.github.vijteam.didgeridoo.identity.internal.repository.UserRepository;
 
-import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -25,8 +23,6 @@ import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.crypto.password.PasswordEncoder;
-import org.springframework.test.context.DynamicPropertyRegistry;
-import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.ResultActions;
@@ -36,11 +32,6 @@ import org.springframework.web.context.WebApplicationContext;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
-import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.security.MessageDigest;
-import java.util.HexFormat;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.CyclicBarrier;
@@ -51,9 +42,6 @@ import java.util.concurrent.TimeUnit;
 @Import(TestcontainersConfiguration.class)
 class RegistrationHttpIntegrationTest {
     private static final String PASSWORD = "  Registration HTTP example  ";
-    private static final String COMPROMISED = "Known compromised fixture";
-
-    @TempDir static Path passwordRanges;
 
     @Autowired private WebApplicationContext context;
     @Autowired private UserRepository users;
@@ -62,15 +50,10 @@ class RegistrationHttpIntegrationTest {
     @Autowired private JsonMapper mapper;
     private MockMvc mvc;
 
-    @DynamicPropertySource
-    static void configurePasswordRanges(DynamicPropertyRegistry properties) {
-        properties.add("DIDGERIDOO_PWNED_PASSWORDS_DIR", () -> passwordRanges.toString());
-    }
-
-    @BeforeAll
-    static void writePasswordRanges() throws Exception {
-        writeRange(PASSWORD, false);
-        writeRange(COMPROMISED, true);
+    @Test
+    void registersWithoutPasswordCatalog() throws Exception {
+        register("Simple.Password", "simple-password@example.com", "password123")
+                .andExpect(status().isCreated());
     }
 
     @BeforeEach
@@ -141,25 +124,6 @@ class RegistrationHttpIntegrationTest {
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("MALFORMED_JSON"))
                 .andExpect(jsonPath("$.fieldErrors").doesNotHaveJsonPath());
-    }
-
-    @Test
-    void rejectsKnownCompromisedPassword() throws Exception {
-        register("Compromised.User", "compromised@example.com", COMPROMISED)
-                .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"))
-                .andExpect(jsonPath("$.fieldErrors[0].field").value("password"))
-                .andExpect(jsonPath("$.fieldErrors[0].code").value("COMPROMISED_PASSWORD"));
-        assertThat(users.existsByUsername("Compromised.User")).isFalse();
-    }
-
-    @Test
-    void failsClosedWhenPasswordRangeIsMissing() throws Exception {
-        register("Missing.Range", "missing-range@example.com", "No range for this password")
-                .andExpect(status().isServiceUnavailable())
-                .andExpect(jsonPath("$.code").value("SERVICE_UNAVAILABLE"))
-                .andExpect(jsonPath("$.fieldErrors").doesNotHaveJsonPath());
-        assertThat(users.existsByUsername("Missing.Range")).isFalse();
     }
 
     @ParameterizedTest
@@ -258,13 +222,4 @@ class RegistrationHttpIntegrationTest {
         return mapper.readTree(result.getResponse().getContentAsByteArray());
     }
 
-    private static void writeRange(String password, boolean compromised) throws Exception {
-        byte[] digest =
-                MessageDigest.getInstance("SHA-1")
-                        .digest(password.getBytes(StandardCharsets.UTF_8));
-        String hash = HexFormat.of().withUpperCase().formatHex(digest);
-        Files.writeString(
-                passwordRanges.resolve(hash.substring(0, 5) + ".txt"),
-                (compromised ? hash.substring(5) : "0".repeat(35)) + ":1\n");
-    }
 }

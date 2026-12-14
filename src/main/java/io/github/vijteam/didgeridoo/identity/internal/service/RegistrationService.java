@@ -4,7 +4,6 @@ import io.github.vijteam.didgeridoo.identity.internal.exception.IdentityExceptio
 import io.github.vijteam.didgeridoo.identity.internal.model.User;
 import io.github.vijteam.didgeridoo.identity.internal.repository.UserConstraints;
 import io.github.vijteam.didgeridoo.identity.internal.repository.UserRepository;
-import io.github.vijteam.didgeridoo.identity.internal.validation.OfflineCompromisedPasswords;
 import io.github.vijteam.didgeridoo.identity.internal.validation.PasswordValidator;
 import io.github.vijteam.didgeridoo.identity.internal.validation.UserFieldValidator;
 import io.github.vijteam.didgeridoo.shared.ApiErrorCode;
@@ -22,15 +21,12 @@ import java.util.List;
 public class RegistrationService {
     private final UserRepository userRepository;
     private final PasswordEncoder passwordEncoder;
-    private final OfflineCompromisedPasswords compromisedPasswords;
 
     public RegistrationService(
             UserRepository userRepository,
-            PasswordEncoder passwordEncoder,
-            OfflineCompromisedPasswords compromisedPasswords) {
+            PasswordEncoder passwordEncoder) {
         this.userRepository = userRepository;
         this.passwordEncoder = passwordEncoder;
-        this.compromisedPasswords = compromisedPasswords;
     }
 
     @Transactional
@@ -44,7 +40,6 @@ public class RegistrationService {
             throw new FieldValidationException(violations);
         }
 
-        compromisedPasswords.check(password);
         User user = new User(username, displayName, email, passwordEncoder.encode(password));
         try {
             return userRepository.saveAndFlush(user);

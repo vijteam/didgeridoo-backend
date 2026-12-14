@@ -31,7 +31,6 @@ class UserTest {
         assertEquals("stored-hash", user.getPasswordHash());
 
         assertNull(user.getId());
-        assertNull(user.getEmailVerifiedAt());
         assertNull(user.getAvatarStorageKey());
         assertNull(user.getCreatedAt());
         assertNull(user.getUpdatedAt());

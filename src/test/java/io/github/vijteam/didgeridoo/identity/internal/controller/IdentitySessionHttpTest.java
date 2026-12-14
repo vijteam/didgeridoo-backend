@@ -9,16 +9,11 @@ import io.github.vijteam.didgeridoo.identity.internal.repository.UserRepository;
 import jakarta.servlet.ServletContext;
 
 import org.junit.jupiter.api.AfterEach;
-import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.context.annotation.Import;
-import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
-import org.springframework.test.context.DynamicPropertyRegistry;
-import org.springframework.test.context.DynamicPropertySource;
 
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
@@ -29,11 +24,7 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.security.MessageDigest;
 import java.time.Duration;
-import java.util.HexFormat;
 import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
@@ -51,8 +42,6 @@ class IdentitySessionHttpTest {
     private static final String PROFILE = "/profiles/me";
     private static final String SESSION_COOKIE = "JSESSIONID=";
 
-    @TempDir static Path passwordRanges;
-
     @LocalServerPort private int port;
     @Autowired private ServletContext servletContext;
     @Autowired private UserRepository users;
@@ -60,20 +49,6 @@ class IdentitySessionHttpTest {
 
     private final HttpClient http =
             HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build();
-
-    @DynamicPropertySource
-    static void configurePasswordRanges(DynamicPropertyRegistry properties) {
-        properties.add("DIDGERIDOO_PWNED_PASSWORDS_DIR", () -> passwordRanges.toString());
-    }
-
-    @BeforeAll
-    static void writePasswordRange() throws Exception {
-        byte[] hash =
-                MessageDigest.getInstance("SHA-1")
-                        .digest(PASSWORD.getBytes(StandardCharsets.UTF_8));
-        String prefix = HexFormat.of().withUpperCase().formatHex(hash).substring(0, 5);
-        Files.writeString(passwordRanges.resolve(prefix + ".txt"), "0".repeat(35) + ":1\n");
-    }
 
     @AfterEach
     void closeClient() {
@@ -313,29 +288,6 @@ class IdentitySessionHttpTest {
                     .isEqualTo(
                             json(firstWon ? firstRegistration : secondRegistration, 201).get("id"));
         }
-    }
-
-    @Test
-    void loginSupportsLegacyBcryptWithoutTruncatingPassword() throws Exception {
-        var account = newAccount();
-        String legacyPassword = "B".repeat(69) + "z9!";
-        var user =
-                users.saveAndFlush(
-                        new User(
-                                account.username(),
-                                "Legacy",
-                                account.email(),
-                                new BCryptPasswordEncoder().encode(legacyPassword)));
-        var anonymous = grant(null);
-        assertError(
-                login(account.username(), legacyPassword + "extra", anonymous),
-                401,
-                "INVALID_CREDENTIALS");
-        assertThat(
-                        json(login(account.username(), legacyPassword, anonymous), 200)
-                                .get("id")
-                                .asString())
-                .isEqualTo(user.getId().toString());
     }
 
     private HttpResponse<String> register(Account account, Grant grant) throws Exception {

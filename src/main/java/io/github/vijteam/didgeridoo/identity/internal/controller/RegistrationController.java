@@ -5,7 +5,6 @@ import io.github.vijteam.didgeridoo.identity.internal.dto.RegisterRequest;
 import io.github.vijteam.didgeridoo.identity.internal.dto.UserResponse;
 import io.github.vijteam.didgeridoo.identity.internal.exception.IdentityException;
 import io.github.vijteam.didgeridoo.identity.internal.model.User;
-import io.github.vijteam.didgeridoo.identity.internal.service.AccountEmail;
 import io.github.vijteam.didgeridoo.identity.internal.service.RegistrationService;
 import io.github.vijteam.didgeridoo.shared.ApiErrorCode;
 
@@ -29,17 +28,14 @@ import java.util.List;
 public class RegistrationController {
     private final RegistrationService registrationService;
     private final IdentitySession sessions;
-    private final AccountEmail email;
     private final AvatarUrls avatarUrls;
 
     public RegistrationController(
             RegistrationService registrationService,
             IdentitySession sessions,
-            AccountEmail email,
             AvatarUrls avatarUrls) {
         this.registrationService = registrationService;
         this.sessions = sessions;
-        this.email = email;
         this.avatarUrls = avatarUrls;
     }
 
@@ -65,7 +61,6 @@ public class RegistrationController {
             throw new IdentityException(
                     ApiErrorCode.INTERNAL_ERROR, "Не удалось зарегистрировать пользователя");
         }
-        email.afterRegistration(user.getId(), request.getRemoteAddr());
         sessions.start(user.getId(), user.getSessionVersion(), request, response);
         return ResponseEntity.status(HttpStatus.CREATED).body(UserResponse.from(user, avatarUrls));
     }

@@ -110,8 +110,6 @@ class ApiSessionSecurity {
                 new OrRequestMatcher(
                         paths.matcher(HttpMethod.POST, AUTH_PATH + "/login"),
                         paths.matcher(HttpMethod.POST, AUTH_PATH + "/register"),
-                        paths.matcher(HttpMethod.POST, AUTH_PATH + "/password-reset/request"),
-                        paths.matcher(HttpMethod.POST, AUTH_PATH + "/password-reset/confirm"),
                         logout);
         var trust = new AuthenticationTrustResolverImpl();
 
