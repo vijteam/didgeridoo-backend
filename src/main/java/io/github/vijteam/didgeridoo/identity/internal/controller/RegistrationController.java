@@ -19,10 +19,6 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
-import tools.jackson.databind.JsonNode;
-
-import java.util.List;
-
 @RestController
 @RequestMapping("/api/v1/auth")
 public class RegistrationController {
@@ -41,14 +37,9 @@ public class RegistrationController {
 
     @PostMapping(value = "/register", consumes = "application/json")
     public ResponseEntity<UserResponse> register(
-            @RequestBody JsonNode body, HttpServletRequest request, HttpServletResponse response) {
-        IdentityRequest.validate(body, List.of("username", "displayName", "email", "password"));
-        var fields =
-                new RegisterRequest(
-                        body.get("username").asString(),
-                        body.get("displayName").asString(),
-                        body.get("email").asString(),
-                        body.get("password").asString());
+            @RequestBody RegisterRequest fields,
+            HttpServletRequest request,
+            HttpServletResponse response) {
         User user;
         try {
             user =

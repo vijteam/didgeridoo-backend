@@ -195,10 +195,10 @@ class IdentitySessionHttpTest {
         String spacePath = SPACES + "/" + json(space, 201).get("id").asString();
 
         String uppercase = account.username().toUpperCase(Locale.ROOT);
-        assertThat(json(rename(uppercase, PASSWORD, session), 200).get("username").asString())
+        assertThat(json(rename(uppercase, session), 200).get("username").asString())
                 .isEqualTo(uppercase);
         String renamed = "renamed-" + account.username();
-        var changed = rename(renamed, PASSWORD, session);
+        var changed = rename(renamed, session);
         assertThat(changed.headers().allValues("Set-Cookie")).isEmpty();
         assertThat(json(changed, 200).get("id").asString()).isEqualTo(id);
         var updated = patch(PROFILE, Map.of("displayName", "\u00a0Cafe\u0301 😀\u2003"), session);
@@ -222,13 +222,13 @@ class IdentitySessionHttpTest {
         var anonymous = grant(null);
         var displayName = Map.of("displayName", "Updated");
         assertError(patch(PROFILE, displayName, anonymous), 401, "UNAUTHENTICATED");
-        assertError(rename("unavailable", PASSWORD, anonymous), 401, "UNAUTHENTICATED");
+        assertError(rename("unavailable", anonymous), 401, "UNAUTHENTICATED");
 
         var registration = register(newAccount(), grant(null));
         var session = grant(cookie(registration));
         var withoutCsrf = new Grant(session.cookie(), null);
         assertError(patch(PROFILE, displayName, withoutCsrf), 403, "INVALID_CSRF_TOKEN");
-        assertError(rename("unavailable", PASSWORD, withoutCsrf), 403, "INVALID_CSRF_TOKEN");
+        assertError(rename("unavailable", withoutCsrf), 403, "INVALID_CSRF_TOKEN");
         assertFieldError(
                 patch(PROFILE, Map.of("displayName", "\u00a0"), session), "displayName", "BLANK");
         assertFieldError(
@@ -239,19 +239,15 @@ class IdentitySessionHttpTest {
     }
 
     @Test
-    void renameRequiresCurrentPasswordAndRejectsReservedOrExistingUsername() throws Exception {
+    void renameRejectsReservedOrExistingUsername() throws Exception {
         var registration = register(newAccount(), grant(null));
         var taken = newAccount();
         json(register(taken, grant(null)), 201);
         var session = grant(cookie(registration));
-        String candidate = newAccount().username();
-        assertFieldError(
-                patch(USERNAME, Map.of("username", candidate), session), "password", "REQUIRED");
-        assertFieldError(rename(candidate, "", session), "password", "REQUIRED");
-        assertError(rename(candidate, PASSWORD.strip(), session), 403, "INVALID_CURRENT_PASSWORD");
-        assertFieldError(rename("AdMiN", PASSWORD, session), "username", "RESERVED");
+        assertFieldError(patch(USERNAME, Map.of(), session), "username", "REQUIRED");
+        assertFieldError(rename("AdMiN", session), "username", "RESERVED");
         assertError(
-                rename(taken.username().toUpperCase(Locale.ROOT), PASSWORD, session),
+                rename(taken.username().toUpperCase(Locale.ROOT), session),
                 409,
                 "USERNAME_UNAVAILABLE");
         assertThat(json(get(ME, session.cookie()), 200)).isEqualTo(json(registration, 201));
@@ -273,13 +269,13 @@ class IdentitySessionHttpTest {
                     executor.submit(
                             () -> {
                                 barrier.await(10, TimeUnit.SECONDS);
-                                return rename(candidate, PASSWORD, firstSession);
+                                return rename(candidate, firstSession);
                             });
             var secondRename =
                     executor.submit(
                             () -> {
                                 barrier.await(10, TimeUnit.SECONDS);
-                                return rename(uppercase, PASSWORD, secondSession);
+                                return rename(uppercase, secondSession);
                             });
             var firstResponse = firstRename.get(25, TimeUnit.SECONDS);
             var secondResponse = secondRename.get(25, TimeUnit.SECONDS);
@@ -304,9 +300,8 @@ class IdentitySessionHttpTest {
         return send("POST", "/auth/register", registration(account), grant.cookie(), grant.token());
     }
 
-    private HttpResponse<String> rename(String username, String password, Grant session)
-            throws Exception {
-        return patch(USERNAME, Map.of("username", username, "password", password), session);
+    private HttpResponse<String> rename(String username, Grant session) throws Exception {
+        return patch(USERNAME, Map.of("username", username), session);
     }
 
     private HttpResponse<String> patch(String path, Map<String, String> fields, Grant session)
