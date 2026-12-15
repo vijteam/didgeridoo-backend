@@ -29,7 +29,8 @@ public class AvatarRepository {
     }
 
     public Optional<byte[]> find(UUID owner) {
-        return jdbc.query(
+        return jdbc
+                .query(
                         "SELECT png FROM user_avatars WHERE user_id = ?",
                         (rs, row) -> rs.getBytes("png"),
                         owner)

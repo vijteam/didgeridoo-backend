@@ -3,7 +3,6 @@ package io.github.vijteam.didgeridoo.identity.internal.controller;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import io.github.vijteam.didgeridoo.TestcontainersConfiguration;
-import io.github.vijteam.didgeridoo.identity.internal.model.User;
 import io.github.vijteam.didgeridoo.identity.internal.repository.UserRepository;
 
 import jakarta.servlet.ServletContext;

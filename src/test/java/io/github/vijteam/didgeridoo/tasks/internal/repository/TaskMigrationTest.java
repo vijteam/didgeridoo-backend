@@ -132,9 +132,7 @@ class TaskMigrationTest {
                 user,
                 UUID.randomUUID().toString());
         jdbc.update(
-                "INSERT INTO " + schema + ".user_avatars (user_id, png) VALUES (?, ?)",
-                user,
-                png);
+                "INSERT INTO " + schema + ".user_avatars (user_id, png) VALUES (?, ?)", user, png);
 
         latestMigration().migrate();
 
