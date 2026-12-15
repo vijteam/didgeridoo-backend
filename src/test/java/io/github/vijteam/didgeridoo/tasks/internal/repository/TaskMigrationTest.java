@@ -58,7 +58,7 @@ class TaskMigrationTest {
                 user);
         Flyway flyway = latestMigration();
         flyway.migrate();
-        assertEquals("13", flyway.info().current().getVersion().toString());
+        assertEquals("14", flyway.info().current().getVersion().toString());
         assertEquals(
                 user,
                 jdbc.queryForObject(
@@ -104,7 +104,7 @@ class TaskMigrationTest {
                 "INSERT INTO " + schema + ".spaces(id,name) VALUES (?, 'Recovered parent')",
                 parent);
         flyway.migrate();
-        assertEquals("13", flyway.info().current().getVersion().toString());
+        assertEquals("14", flyway.info().current().getVersion().toString());
         assertEquals(
                 parent,
                 jdbc.queryForObject(

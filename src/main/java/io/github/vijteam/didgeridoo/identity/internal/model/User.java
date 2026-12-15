@@ -35,8 +35,8 @@ public class User {
     @Column(name = "password_hash", nullable = false, length = 255)
     private String passwordHash;
 
-    @Column(name = "avatar_storage_key", length = 500)
-    private String avatarStorageKey;
+    @Column(name = "has_avatar", nullable = false)
+    private boolean hasAvatar;
 
     @CreationTimestamp
     @Column(name = "created_at", nullable = false, updatable = false)
@@ -65,8 +65,8 @@ public class User {
         this.displayName = UserFieldValidator.displayName(newDisplayName);
     }
 
-    public void changeAvatarStorageKey(UUID key) {
-        this.avatarStorageKey = key == null ? null : key.toString();
+    public void setHasAvatar(boolean hasAvatar) {
+        this.hasAvatar = hasAvatar;
     }
 
     public UUID getId() {
@@ -89,8 +89,8 @@ public class User {
         return passwordHash;
     }
 
-    public String getAvatarStorageKey() {
-        return avatarStorageKey;
+    public boolean hasAvatar() {
+        return hasAvatar;
     }
 
     public Instant getCreatedAt() {

@@ -99,7 +99,7 @@ class IdentitySessionHttpTest {
         var user = json(registration, 201);
         var session = grant(cookie(registration));
         users.deleteById(UUID.fromString(user.get("id").asString()));
-        assertError(get(ME, session), 401, "UNAUTHENTICATED");
+        assertError(get(ME, session.cookie()), 401, "UNAUTHENTICATED");
     }
 
     @Test

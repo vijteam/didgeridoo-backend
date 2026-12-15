@@ -1,6 +1,7 @@
 package io.github.vijteam.didgeridoo.identity.internal.model;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
@@ -31,7 +32,7 @@ class UserTest {
         assertEquals("stored-hash", user.getPasswordHash());
 
         assertNull(user.getId());
-        assertNull(user.getAvatarStorageKey());
+        assertFalse(user.hasAvatar());
         assertNull(user.getCreatedAt());
         assertNull(user.getUpdatedAt());
     }

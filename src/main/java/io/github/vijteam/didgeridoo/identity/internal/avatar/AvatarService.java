@@ -24,9 +24,8 @@ public class AvatarService {
     @Transactional
     public User replace(UUID owner, byte[] png) {
         User user = lockOwner(owner);
-        UUID key = UUID.randomUUID();
         avatars.store(owner, png);
-        user.changeAvatarStorageKey(key);
+        user.setHasAvatar(true);
         return user;
     }
 
@@ -34,12 +33,12 @@ public class AvatarService {
     public void delete(UUID owner) {
         User user = lockOwner(owner);
         avatars.delete(owner);
-        user.changeAvatarStorageKey(null);
+        user.setHasAvatar(false);
     }
 
     @Transactional(readOnly = true)
-    public byte[] read(UUID owner, UUID key) {
-        return avatars.find(owner, key)
+    public byte[] read(UUID owner) {
+        return avatars.find(owner)
                 .orElseThrow(
                         () -> new IdentityException(ApiErrorCode.NOT_FOUND, "Аватар не найден"));
     }

@@ -23,6 +23,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
+import java.awt.Color;
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
@@ -72,7 +73,7 @@ class AvatarHttpTest {
         var owner = account();
         URI first = url(upload(owner.session(), image("png", 400, 240)), 200);
         assertThat(first.toString())
-                .startsWith(PUBLIC_BASE + "/api/v1/avatars/" + owner.id() + "/");
+                .isEqualTo(PUBLIC_BASE + "/api/v1/users/" + owner.id() + "/avatar");
         assertThat(directory.findById(owner.id()).orElseThrow().avatarUrl())
                 .isEqualTo(first.toString());
         assertThat(directory.findByUsername(owner.username()).orElseThrow().avatarUrl())
@@ -84,9 +85,8 @@ class AvatarHttpTest {
 
         // The multipart filename and MIME type are deliberately inconsistent with the JPEG.
         URI second = url(upload(owner.session(), image("jpeg", 240, 300)), 200);
-        assertThat(second).isNotEqualTo(first);
+        assertThat(second).isEqualTo(first);
         assertPng(get(second.getPath(), null));
-        assertError(get(first.getPath(), null), 404, "NOT_FOUND");
         var differentOwner = account();
         assertThat(send("DELETE", AVATAR, differentOwner.session(), null, null).statusCode())
                 .isEqualTo(204);
@@ -121,21 +121,19 @@ class AvatarHttpTest {
     void rollbackPreservesOriginalAvatar() throws Exception {
         var owner = account();
         var original = url(upload(owner.session(), image("png", 220, 220)), 200);
-        byte[] processed = image("png", 200, 200);
-        String rolledBackKey =
-                new TransactionTemplate(transactions)
-                        .execute(
-                                transaction -> {
-                                    String key =
-                                            avatars.replace(owner.id(), processed)
-                                                    .getAvatarStorageKey();
-                                    transaction.setRollbackOnly();
-                                    return key;
-                                });
-        assertError(
-                get("/api/v1/avatars/" + owner.id() + "/" + rolledBackKey + ".png", null),
-                404,
-                "NOT_FOUND");
+        byte[] before = get(original.getPath(), null).body();
+        var replacement = new BufferedImage(200, 200, BufferedImage.TYPE_INT_RGB);
+        replacement.setRGB(0, 0, Color.WHITE.getRGB());
+        var output = new ByteArrayOutputStream();
+        ImageIO.write(replacement, "png", output);
+        byte[] processed = output.toByteArray();
+        new TransactionTemplate(transactions)
+                .executeWithoutResult(
+                        transaction -> {
+                            avatars.replace(owner.id(), processed);
+                            transaction.setRollbackOnly();
+                        });
+        assertThat(get(original.getPath(), null).body()).isEqualTo(before);
         assertThat(url(get(ME, owner.session()), 200)).isEqualTo(original);
         assertPng(get(original.getPath(), null));
     }

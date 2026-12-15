@@ -28,16 +28,11 @@ public class AvatarRepository {
         jdbc.update("DELETE FROM user_avatars WHERE user_id = ?", owner);
     }
 
-    public Optional<byte[]> find(UUID owner, UUID key) {
+    public Optional<byte[]> find(UUID owner) {
         return jdbc.query(
-                        """
-                        SELECT a.png FROM user_avatars a
-                        JOIN users u ON u.id = a.user_id
-                        WHERE a.user_id = ? AND u.avatar_storage_key = ?
-                        """,
+                        "SELECT png FROM user_avatars WHERE user_id = ?",
                         (rs, row) -> rs.getBytes("png"),
-                        owner,
-                        key.toString())
+                        owner)
                 .stream()
                 .findFirst();
     }

@@ -79,6 +79,6 @@ public class UserDirectoryService implements UserDirectory {
                 user.getId(),
                 user.getUsername(),
                 user.getDisplayName(),
-                avatarUrls.forUser(user.getId(), user.getAvatarStorageKey()));
+                avatarUrls.forUser(user.getId(), user.hasAvatar()));
     }
 }
