@@ -118,6 +118,16 @@ class RegistrationHttpIntegrationTest {
     }
 
     @ParameterizedTest
+    @ValueSource(strings = {"[]", "42", "true"})
+    void rejectsNonObjectRequestBodies(String body) throws Exception {
+        send(body)
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"))
+                .andExpect(jsonPath("$.fieldErrors[0].field").value("body"))
+                .andExpect(jsonPath("$.fieldErrors[0].code").value("INVALID_TYPE"));
+    }
+
+    @ParameterizedTest
     @ValueSource(strings = {"{", "{} {}"})
     void rejectsMalformedJson(String body) throws Exception {
         send(body)

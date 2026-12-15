@@ -1,5 +1,6 @@
 package io.github.vijteam.didgeridoo.tasks.internal.repository;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
@@ -111,6 +112,44 @@ class TaskMigrationTest {
                         "SELECT space_id FROM " + schema + ".task_statuses WHERE id=?",
                         UUID.class,
                         statusId));
+    }
+
+    @Test
+    void shouldUpgradeVersionThirteenWithoutLosingAvatars() {
+        Flyway.configure()
+                .dataSource(dataSource)
+                .schemas(schema)
+                .defaultSchema(schema)
+                .target("13")
+                .load()
+                .migrate();
+        UUID user = UUID.randomUUID();
+        byte[] png = {1, 2, 3};
+        jdbc.update(
+                "INSERT INTO "
+                        + schema
+                        + ".users (id, username, display_name, email, password_hash, avatar_storage_key) VALUES (?, 'AvatarUser', 'User', 'avatar@example.com', 'hash', ?)",
+                user,
+                UUID.randomUUID().toString());
+        jdbc.update(
+                "INSERT INTO " + schema + ".user_avatars (user_id, png) VALUES (?, ?)",
+                user,
+                png);
+
+        latestMigration().migrate();
+
+        assertEquals(
+                true,
+                jdbc.queryForObject(
+                        "SELECT has_avatar FROM " + schema + ".users WHERE id = ?",
+                        Boolean.class,
+                        user));
+        assertArrayEquals(
+                png,
+                jdbc.queryForObject(
+                        "SELECT png FROM " + schema + ".user_avatars WHERE user_id = ?",
+                        byte[].class,
+                        user));
     }
 
     @Test

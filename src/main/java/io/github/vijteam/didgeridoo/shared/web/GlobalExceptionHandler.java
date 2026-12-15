@@ -144,9 +144,9 @@ public class GlobalExceptionHandler {
 
     private HttpStatus mapHttpStatus(ApiErrorCode code) {
         return switch (code) {
-            case VALIDATION_FAILED, MALFORMED_JSON, INVALID_ACCOUNT_CODE -> HttpStatus.BAD_REQUEST;
+            case VALIDATION_FAILED, MALFORMED_JSON -> HttpStatus.BAD_REQUEST;
             case INVALID_CREDENTIALS, UNAUTHENTICATED -> HttpStatus.UNAUTHORIZED;
-            case INVALID_CSRF_TOKEN, INVALID_CURRENT_PASSWORD, FORBIDDEN -> HttpStatus.FORBIDDEN;
+            case INVALID_CSRF_TOKEN, FORBIDDEN -> HttpStatus.FORBIDDEN;
             case NOT_FOUND -> HttpStatus.NOT_FOUND;
             case INVITATION_CONFLICT,
                     IDEMPOTENCY_CONFLICT,
@@ -154,15 +154,11 @@ public class GlobalExceptionHandler {
                     USERNAME_UNAVAILABLE,
                     LAST_OWNER,
                     MEMBERSHIP_CHANGE_CONFLICT,
-                    TASK_ASSIGNMENT_CONFLICT,
-                    EMAIL_UNAVAILABLE,
-                    EMAIL_NOT_VERIFIED ->
-                    HttpStatus.CONFLICT;
+                    TASK_ASSIGNMENT_CONFLICT -> HttpStatus.CONFLICT;
             case PAYLOAD_TOO_LARGE -> HttpStatus.CONTENT_TOO_LARGE;
             case UNSUPPORTED_MEDIA_TYPE -> HttpStatus.UNSUPPORTED_MEDIA_TYPE;
-            case ACCOUNT_CODE_RATE_LIMITED -> HttpStatus.TOO_MANY_REQUESTS;
             case INTERNAL_ERROR -> HttpStatus.INTERNAL_SERVER_ERROR;
-            case SERVICE_UNAVAILABLE, MEDIA_STORAGE_UNAVAILABLE -> HttpStatus.SERVICE_UNAVAILABLE;
+            case SERVICE_UNAVAILABLE -> HttpStatus.SERVICE_UNAVAILABLE;
         };
     }
 }
