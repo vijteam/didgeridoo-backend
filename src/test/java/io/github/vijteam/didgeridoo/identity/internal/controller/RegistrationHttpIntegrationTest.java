@@ -128,7 +128,7 @@ class RegistrationHttpIntegrationTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"{", "{} {}"})
+    @ValueSource(strings = {"{", "{} {}", "{} {"})
     void rejectsMalformedJson(String body) throws Exception {
         send(body)
                 .andExpect(status().isBadRequest())

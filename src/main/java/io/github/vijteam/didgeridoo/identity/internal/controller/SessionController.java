@@ -43,6 +43,7 @@ public class SessionController {
             @RequestBody LoginRequest fields,
             HttpServletRequest request,
             HttpServletResponse response) {
+        fields.validate();
         var user = login.login(fields.identifier(), fields.password());
         sessions.start(user.getId(), request, response);
         return UserResponse.from(user, avatarUrls);

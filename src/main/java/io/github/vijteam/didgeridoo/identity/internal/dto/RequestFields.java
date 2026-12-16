@@ -5,15 +5,19 @@ import io.github.vijteam.didgeridoo.shared.FieldValidationException;
 
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 
-final class RequestFields {
-    private RequestFields() {}
+record RequestFields(
+        Map<String, String> fields, List<FieldValidationException.Violation> violations) {
 
-    static Map<String, String> read(Object body, String... names) {
+    static RequestFields read(Object body, String... names) {
         if (!(body instanceof Map<?, ?> values)) {
-            throw new FieldValidationException(
-                    "body", FieldErrorCode.INVALID_TYPE, "Expected a JSON object");
+            return new RequestFields(
+                    Map.of(),
+                    List.of(
+                            new FieldValidationException.Violation(
+                                    "body", FieldErrorCode.INVALID_TYPE, "Expected a JSON object")));
         }
 
         var fields = new HashMap<String, String>();
@@ -32,9 +36,16 @@ final class RequestFields {
                                 name, FieldErrorCode.INVALID_TYPE, "Expected a string"));
             }
         }
+        return new RequestFields(Map.copyOf(fields), List.copyOf(violations));
+    }
+
+    String get(String name) {
+        return fields.get(name);
+    }
+
+    static void validate(List<FieldValidationException.Violation> violations) {
         if (!violations.isEmpty()) {
             throw new FieldValidationException(violations);
         }
-        return fields;
     }
 }

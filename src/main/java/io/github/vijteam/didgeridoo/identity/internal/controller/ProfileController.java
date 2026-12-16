@@ -34,12 +34,14 @@ public class ProfileController {
     @PatchMapping(value = "/users/me/username", consumes = "application/json")
     public UserResponse changeUsername(
             @AuthenticationPrincipal UUID userId, @RequestBody ChangeUsernameRequest request) {
+        request.validate();
         return UserResponse.from(profiles.changeUsername(userId, request.username()), avatarUrls);
     }
 
     @PatchMapping(value = "/profiles/me", consumes = "application/json")
     public UserResponse changeDisplayName(
             @AuthenticationPrincipal UUID userId, @RequestBody ChangeDisplayNameRequest request) {
+        request.validate();
         return UserResponse.from(
                 profiles.changeDisplayName(userId, request.displayName()), avatarUrls);
     }

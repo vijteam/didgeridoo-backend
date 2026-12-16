@@ -40,6 +40,7 @@ public class RegistrationController {
             @RequestBody RegisterRequest fields,
             HttpServletRequest request,
             HttpServletResponse response) {
+        fields.validate();
         User user;
         try {
             user =

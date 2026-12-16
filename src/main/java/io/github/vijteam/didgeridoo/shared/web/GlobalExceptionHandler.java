@@ -56,11 +56,6 @@ public class GlobalExceptionHandler {
 
     @ExceptionHandler(HttpMessageNotReadableException.class)
     public ResponseEntity<ApiError> handleUnreadableMessage(HttpMessageNotReadableException ex) {
-        for (Throwable cause = ex.getCause(); cause != null; cause = cause.getCause()) {
-            if (cause instanceof FieldValidationException validation) {
-                return handleFieldValidation(validation);
-            }
-        }
         ApiError response = new ApiError(ApiErrorCode.MALFORMED_JSON, "Invalid request body", null);
 
         return ResponseEntity.badRequest().body(response);
