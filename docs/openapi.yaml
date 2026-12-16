@@ -1,0 +1,3526 @@
+openapi: 3.1.0
+info:
+  title: API Didgeridoo
+  version: 0.2.0
+  description: |-
+    HTTP API для совместной работы над задачами. Сервер по умолчанию слушает порт 8080.
+
+    **Сессия.** Сначала вызовите GET /auth/csrf. Сохраните cookie JSESSIONID и отправляйте её с запросами.
+    Для POST, PATCH, PUT и DELETE передавайте поле token в заголовке X-CSRF-TOKEN, включая регистрацию, вход, восстановление пароля и выход.
+    После регистрации или входа сохраните обновлённую cookie и снова запросите токен. После выхода начните с новой сессии. Сессия истекает после суток бездействия.
+    Cookie имеет атрибуты Secure, HttpOnly и SameSite=Lax. В локальной коллекции Postman заголовок Cookie передаётся явно.
+
+    **Почта.** В демонстрационной конфигурации почтовые коды отключены. Для отправки нужны SMTP и ACCOUNT_TOKEN_HMAC_KEY (Base64, не менее 32 байт после декодирования).
+    При регистрации и смене пароля сервер сверяет пароль с локальным справочником. Отсутствие нужного диапазона вызывает ошибку 503. В демо есть только диапазон для пароля из коллекции.
+
+    **Параметры.** Идентификаторы передаются как UUID. Пространства, задачи и аналитика отклоняют лишние или повторяющиеся параметры запроса.
+    Нумерация страниц начинается с нуля. Для пространств, приглашений и участников произведение page и size не должно превышать 2147483647.
+servers:
+  - url: http://localhost:8080/api/v1
+    description: Локальный сервер для демонстрации в Docker Compose.
+tags:
+  - name: Аутентификация
+    description: Регистрация, вход, выход, восстановление пароля и получение CSRF-токена.
+  - name: Учётная запись
+    description: Логин, подтверждение почты, смена адреса и пароля.
+  - name: Профиль
+    description: Отображаемое имя, загрузка и получение аватара.
+  - name: Пространства
+    description: Создание, поиск, переименование и удаление пространств.
+  - name: Участники
+    description: Состав команды, смена роли, исключение участника и самостоятельный выход.
+  - name: Приглашения
+    description: Приглашения по логину и решения по ним.
+  - name: Задачи
+    description: Списки, фильтры, канбан, календарь и история изменений.
+  - name: Исполнители
+    description: Самостоятельное и прямое назначение на задачу.
+  - name: Статусы
+    description: Этапы работы над задачами и их порядок в каждом пространстве.
+  - name: Теги
+    description: Метки пространства и связь с задачами.
+  - name: Аналитика
+    description: Общие показатели команды и статистика отдельных исполнителей.
+paths:
+  /auth/csrf:
+    get:
+      tags:
+        - Аутентификация
+      summary: Получить CSRF-токен
+      operationId: getCsrfToken
+      description: >-
+        При отсутствии сессии сервер создаёт анонимную сессию. В действующей сессии новая cookie может отсутствовать.
+      security: []
+      responses:
+        '200':
+          description: Успешный ответ.
+          headers:
+            Set-Cookie:
+              $ref: '#/components/headers/SessionCookie'
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CsrfTokenResponse'
+  /auth/register:
+    post:
+      tags:
+        - Аутентификация
+      summary: Зарегистрироваться и войти
+      operationId: registerUser
+      description: >-
+        Сервер сразу создаёт сессию. Если отправка писем настроена, пользователь получит код подтверждения. При
+        занятом логине или адресе сервер вернёт REGISTRATION_CONFLICT.
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/CsrfHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RegisterRequest'
+            example:
+              username: organizer26
+              displayName: Организатор
+              email: organizer26@example.test
+              password: Didgeridoo-Demo-25!
+      responses:
+        '201':
+          description: Ресурс создан.
+          headers:
+            Set-Cookie:
+              $ref: '#/components/headers/SessionCookie'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserResponse'
+        '400':
+          description: Неверные поля запроса или формат тела.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+              example:
+                code: VALIDATION_FAILED
+                message: Invalid request data
+                fieldErrors:
+                  - field: username
+                    code: RESERVED
+                    message: Это имя пользователя зарезервировано
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          description: Логин или почта уже заняты.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+              example:
+                code: REGISTRATION_CONFLICT
+                message: Не удалось зарегистрироваться с указанными данными
+        '415':
+          $ref: '#/components/responses/UnsupportedMedia'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+  /auth/login:
+    post:
+      tags:
+        - Аутентификация
+      summary: Войти по логину или почте
+      operationId: loginUser
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/CsrfHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginRequest'
+      responses:
+        '200':
+          description: Успешный ответ.
+          headers:
+            Set-Cookie:
+              $ref: '#/components/headers/SessionCookie'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserResponse'
+        '400':
+          description: Неверные поля запроса или формат тела.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+              example:
+                code: VALIDATION_FAILED
+                message: Invalid request data
+                fieldErrors:
+                  - field: identifier
+                    code: REQUIRED
+                    message: Необходимо указать имя пользователя или адрес электронной почты
+        '401':
+          description: Неверный логин или пароль.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+              example:
+                code: INVALID_CREDENTIALS
+                message: Неверные учётные данные
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '415':
+          $ref: '#/components/responses/UnsupportedMedia'
+  /auth/logout:
+    post:
+      tags:
+        - Аутентификация
+      summary: Завершить сессию
+      operationId: logoutUser
+      description: Завершает в том числе анонимную сессию. Требуется действующий CSRF-токен.
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/CsrfHeader'
+      responses:
+        '204':
+          description: Операция выполнена. Ответ не содержит тела.
+          headers:
+            Set-Cookie:
+              description: Удаляет JSESSIONID.
+              schema:
+                type: string
+              example: JSESSIONID=; Path=/; Max-Age=0; Secure; HttpOnly; SameSite=Lax
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /auth/password-reset/request:
+    post:
+      tags:
+        - Аутентификация
+      summary: Запросить код восстановления пароля
+      operationId: requestPasswordReset
+      description: >-
+        Ответ одинаков для всех корректных адресов. Письмо отправляется только на подтверждённую почту при доступной
+        отправке и в пределах лимита.
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/CsrfHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EmailRequest'
+      responses:
+        '202':
+          description: Запрос принят. Ответ не содержит тела.
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '415':
+          $ref: '#/components/responses/UnsupportedMedia'
+  /auth/password-reset/confirm:
+    post:
+      tags:
+        - Аутентификация
+      summary: Установить новый пароль по коду
+      operationId: confirmPasswordReset
+      description: Сервер отзывает прежние сессии. Войдите с новым паролем.
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/CsrfHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ResetPasswordRequest'
+      responses:
+        '204':
+          description: Операция выполнена. Ответ не содержит тела.
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '415':
+          $ref: '#/components/responses/UnsupportedMedia'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+  /users/me:
+    get:
+      tags:
+        - Учётная запись
+      summary: Получить свою учётную запись
+      operationId: getCurrentUser
+      responses:
+        '200':
+          description: Успешный ответ.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /users/me/username:
+    patch:
+      tags:
+        - Учётная запись
+      summary: Изменить логин
+      operationId: changeUsername
+      description: Требуется текущий пароль. Занятый логин вызывает USERNAME_UNAVAILABLE.
+      parameters:
+        - $ref: '#/components/parameters/CsrfHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ChangeUsernameRequest'
+      responses:
+        '200':
+          description: Успешный ответ.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserResponse'
+        '400':
+          description: Неверные поля запроса или формат тела.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+              example:
+                code: VALIDATION_FAILED
+                message: Invalid request data
+                fieldErrors:
+                  - field: username
+                    code: INVALID_FORMAT
+                    message: Некорректная структура имени пользователя
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          description: Логин уже занят.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+              example:
+                code: USERNAME_UNAVAILABLE
+                message: Имя пользователя недоступно
+        '415':
+          $ref: '#/components/responses/UnsupportedMedia'
+  /users/me/email/verification/resend:
+    post:
+      tags:
+        - Учётная запись
+      summary: Запросить повторное письмо с кодом
+      operationId: resendEmailVerification
+      description: Повторная отправка возможна через 60 секунд. На подтверждённый адрес новое письмо не отправляется.
+      parameters:
+        - $ref: '#/components/parameters/CsrfHeader'
+      responses:
+        '202':
+          description: Запрос принят. Ответ не содержит тела.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+  /users/me/email/verification:
+    post:
+      tags:
+        - Учётная запись
+      summary: Подтвердить текущую почту
+      operationId: verifyEmail
+      parameters:
+        - $ref: '#/components/parameters/CsrfHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/VerificationCode'
+      responses:
+        '204':
+          description: Операция выполнена. Ответ не содержит тела.
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '415':
+          $ref: '#/components/responses/UnsupportedMedia'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+  /users/me/password/change/request:
+    post:
+      tags:
+        - Учётная запись
+      summary: Запросить код для смены пароля
+      operationId: requestPasswordChange
+      description: Сервер отправит код на подтверждённую почту. Для неподтверждённой почты вернёт EMAIL_NOT_VERIFIED.
+      parameters:
+        - $ref: '#/components/parameters/CsrfHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PasswordChangeRequest'
+      responses:
+        '202':
+          description: Запрос принят. Ответ не содержит тела.
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '415':
+          $ref: '#/components/responses/UnsupportedMedia'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+  /users/me/password/change/confirm:
+    post:
+      tags:
+        - Учётная запись
+      summary: Изменить пароль по коду
+      operationId: confirmPasswordChange
+      description: Требуется подтверждённая почта. После смены пароля войдите заново.
+      parameters:
+        - $ref: '#/components/parameters/CsrfHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PasswordChangeConfirmation'
+      responses:
+        '204':
+          description: Операция выполнена. Ответ не содержит тела.
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '415':
+          $ref: '#/components/responses/UnsupportedMedia'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+  /users/me/email/change/request:
+    post:
+      tags:
+        - Учётная запись
+      summary: Запросить код на новый адрес
+      operationId: requestEmailChange
+      description: Если адрес уже занят, сервер вернёт EMAIL_UNAVAILABLE.
+      parameters:
+        - $ref: '#/components/parameters/CsrfHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EmailChangeRequest'
+      responses:
+        '202':
+          description: Запрос принят. Ответ не содержит тела.
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '415':
+          $ref: '#/components/responses/UnsupportedMedia'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+  /users/me/email/change/confirm:
+    post:
+      tags:
+        - Учётная запись
+      summary: Подтвердить новый адрес почты
+      operationId: confirmEmailChange
+      description: Передайте тот же адрес и полученный на него код. После смены почты войдите заново.
+      parameters:
+        - $ref: '#/components/parameters/CsrfHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EmailChangeConfirmation'
+      responses:
+        '204':
+          description: Операция выполнена. Ответ не содержит тела.
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '415':
+          $ref: '#/components/responses/UnsupportedMedia'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+  /profiles/me:
+    patch:
+      tags:
+        - Профиль
+      summary: Изменить отображаемое имя
+      operationId: updateOwnProfile
+      parameters:
+        - $ref: '#/components/parameters/CsrfHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateProfileRequest'
+      responses:
+        '200':
+          description: Успешный ответ.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserResponse'
+        '400':
+          description: Неверные поля запроса или формат тела.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+              example:
+                code: VALIDATION_FAILED
+                message: Invalid request data
+                fieldErrors:
+                  - field: displayName
+                    code: BLANK
+                    message: Отображаемое имя не должно быть пустым или состоять только из пробельных символов
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '415':
+          $ref: '#/components/responses/UnsupportedMedia'
+  /profiles/me/avatar:
+    put:
+      tags:
+        - Профиль
+      summary: Загрузить или заменить аватар
+      operationId: replaceOwnAvatar
+      description: >-
+        Сервер учитывает ориентацию EXIF, обрезает изображение по центру и сохраняет PNG размером 200 × 200 пикселей.
+        Ограничение для всего запроса составляет 6 МиБ.
+      parameters:
+        - $ref: '#/components/parameters/CsrfHeader'
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/AvatarUploadRequest'
+            encoding:
+              avatar:
+                contentType: image/png, image/jpeg
+      responses:
+        '200':
+          description: Успешный ответ.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserResponse'
+        '400':
+          description: Неверные поля запроса или формат тела.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+              example:
+                code: VALIDATION_FAILED
+                message: Invalid request data
+                fieldErrors:
+                  - field: avatar
+                    code: INVALID_DIMENSIONS
+                    message: Ширина и высота аватара должны быть от 200 до 4096 пикселей
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '413':
+          $ref: '#/components/responses/TooLarge'
+        '415':
+          $ref: '#/components/responses/UnsupportedMedia'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+    delete:
+      tags:
+        - Профиль
+      summary: Удалить свой аватар
+      operationId: deleteOwnAvatar
+      parameters:
+        - $ref: '#/components/parameters/CsrfHeader'
+      responses:
+        '204':
+          description: Операция выполнена. Ответ не содержит тела.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+  /avatars/{owner}/{key}.png:
+    parameters:
+      - $ref: '#/components/parameters/owner'
+      - $ref: '#/components/parameters/key'
+    get:
+      tags:
+        - Профиль
+      summary: Получить аватар по публичной ссылке
+      operationId: getAvatar
+      description: Используйте avatarUrl из профиля. Устаревший ключ возвращает 404.
+      security: []
+      responses:
+        '200':
+          description: Успешный ответ.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+          content:
+            image/png:
+              schema:
+                type: string
+                format: binary
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+    head:
+      tags:
+        - Профиль
+      summary: Проверить наличие аватара
+      operationId: headAvatar
+      security: []
+      responses:
+        '200':
+          description: Аватар доступен. Сервер возвращает заголовки без изображения.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+        '404':
+          description: Ресурс не найден или недоступен пользователю (NOT_FOUND).
+        '503':
+          description: Сервис или хранилище аватаров временно недоступны (SERVICE_UNAVAILABLE, MEDIA_STORAGE_UNAVAILABLE).
+  /spaces:
+    get:
+      tags:
+        - Пространства
+      summary: Найти свои пространства
+      operationId: listSpaces
+      parameters:
+        - $ref: '#/components/parameters/name'
+        - $ref: '#/components/parameters/page'
+        - $ref: '#/components/parameters/size'
+      responses:
+        '200':
+          description: Успешный ответ.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SpacePage'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    post:
+      tags:
+        - Пространства
+      summary: Создать пространство
+      operationId: createSpace
+      description: >-
+        Создатель получает роль OWNER. Сервер добавляет начальный статус To do и конечный статус Done в той же
+        транзакции.
+      parameters:
+        - $ref: '#/components/parameters/CsrfHeader'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SpaceName'
+            example:
+              name: Студенческий хакатон
+      responses:
+        '201':
+          description: Ресурс создан.
+          headers:
+            Location:
+              $ref: '#/components/headers/Location'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SpaceSummary'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: Ключ уже использован для другого названия.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+              example:
+                code: IDEMPOTENCY_CONFLICT
+                message: Idempotency key was already used with a different name
+        '415':
+          $ref: '#/components/responses/UnsupportedMedia'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /spaces/{spaceId}:
+    parameters:
+      - $ref: '#/components/parameters/spaceId'
+    get:
+      tags:
+        - Пространства
+      summary: Получить пространство
+      operationId: getSpace
+      responses:
+        '200':
+          description: Успешный ответ.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SpaceSummary'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    patch:
+      tags:
+        - Пространства
+      summary: Переименовать пространство
+      operationId: renameSpace
+      description: Только для владельца.
+      parameters:
+        - $ref: '#/components/parameters/CsrfHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SpaceName'
+      responses:
+        '200':
+          description: Успешный ответ.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SpaceSummary'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '415':
+          $ref: '#/components/responses/UnsupportedMedia'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    delete:
+      tags:
+        - Пространства
+      summary: Удалить пространство со всеми задачами
+      operationId: deleteSpace
+      description: Только для владельца. Удаление необратимо.
+      parameters:
+        - $ref: '#/components/parameters/CsrfHeader'
+        - $ref: '#/components/parameters/confirmed'
+      responses:
+        '204':
+          description: Операция выполнена. Ответ не содержит тела.
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /spaces/{spaceId}/memberships:
+    parameters:
+      - $ref: '#/components/parameters/spaceId'
+    get:
+      tags:
+        - Участники
+      summary: Получить список участников и их ролей
+      operationId: listMembers
+      parameters:
+        - $ref: '#/components/parameters/page'
+        - $ref: '#/components/parameters/size'
+      responses:
+        '200':
+          description: Успешный ответ.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MemberPage'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /spaces/{spaceId}/memberships/{userId}/assignment-impact:
+    parameters:
+      - $ref: '#/components/parameters/spaceId'
+      - $ref: '#/components/parameters/userId'
+    get:
+      tags:
+        - Участники
+      summary: Узнать число назначений участника
+      operationId: getAssignmentImpact
+      description: Владелец получает число задач, с которых при переводе участника в гости будет снят исполнитель.
+      responses:
+        '200':
+          description: Успешный ответ.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AffectedCount'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /spaces/{spaceId}/memberships/{userId}:
+    parameters:
+      - $ref: '#/components/parameters/spaceId'
+      - $ref: '#/components/parameters/userId'
+    patch:
+      tags:
+        - Участники
+      summary: Изменить роль участника
+      operationId: changeMemberRole
+      description: >-
+        Только для владельца. При переводе в GUEST передайте актуальное число назначений в affectedCount, даже
+        если оно равно нулю. Сервер снимает назначения. Если число изменилось, сервер отменяет операцию (MEMBERSHIP_CHANGE_CONFLICT).
+        Нельзя понизить последнего владельца (LAST_OWNER).
+      parameters:
+        - $ref: '#/components/parameters/CsrfHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RoleChange'
+            example:
+              role: GUEST
+              affectedCount: 0
+      responses:
+        '200':
+          description: Успешный ответ.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SpaceMember'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '415':
+          $ref: '#/components/responses/UnsupportedMedia'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    delete:
+      tags:
+        - Участники
+      summary: Исключить участника
+      operationId: excludeMember
+      description: >-
+        Владелец исключает другого участника и снимает с него назначения. Для самостоятельного выхода используйте
+        POST /spaces/{spaceId}/departures.
+      parameters:
+        - $ref: '#/components/parameters/CsrfHeader'
+      responses:
+        '204':
+          description: Операция выполнена. Ответ не содержит тела.
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /spaces/{spaceId}/departures:
+    parameters:
+      - $ref: '#/components/parameters/spaceId'
+    post:
+      tags:
+        - Участники
+      summary: Выйти из пространства
+      operationId: leaveSpace
+      description: >-
+        При обычном выходе передайте пустой объект. Последний владелец может передать права участнику MEMBER через
+        successorId или явно удалить пространство через deleteSpace=true. Эти варианты взаимоисключающие. Если
+        участников с ролью MEMBER нет, по умолчанию пространство удалится автоматически, даже если остались гости.
+        Для запрета автоматического удаления укажите allowAutomaticDeletion=false.
+      parameters:
+        - $ref: '#/components/parameters/CsrfHeader'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DepartureRequest'
+            example:
+              allowAutomaticDeletion: false
+      responses:
+        '201':
+          description: Ресурс создан.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Departure'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '415':
+          $ref: '#/components/responses/UnsupportedMedia'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /spaces/{spaceId}/invitations:
+    parameters:
+      - $ref: '#/components/parameters/spaceId'
+    post:
+      tags:
+        - Приглашения
+      summary: Пригласить пользователя по логину
+      operationId: createInvitation
+      description: >-
+        Только для владельца. Приглашение действующего участника или повторное ожидающее приглашение вызывает
+        INVITATION_CONFLICT.
+      parameters:
+        - $ref: '#/components/parameters/CsrfHeader'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/InvitationRequest'
+            example:
+              username: organizer26
+              role: MEMBER
+      responses:
+        '201':
+          description: Ресурс создан.
+          headers:
+            Location:
+              $ref: '#/components/headers/Location'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Invitation'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '415':
+          $ref: '#/components/responses/UnsupportedMedia'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    get:
+      tags:
+        - Приглашения
+      summary: Получить приглашения пространства
+      operationId: listSpaceInvitations
+      description: Только для владельца.
+      parameters:
+        - $ref: '#/components/parameters/page'
+        - $ref: '#/components/parameters/size'
+      responses:
+        '200':
+          description: Успешный ответ.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InvitationPage'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /users/me/invitations:
+    get:
+      tags:
+        - Приглашения
+      summary: Получить свои входящие приглашения
+      operationId: listMyInvitations
+      parameters:
+        - $ref: '#/components/parameters/page'
+        - $ref: '#/components/parameters/size'
+      responses:
+        '200':
+          description: Успешный ответ.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InvitationPage'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /invitations/{invitationId}:
+    parameters:
+      - $ref: '#/components/parameters/invitationId'
+    get:
+      tags:
+        - Приглашения
+      summary: Получить приглашение
+      operationId: getInvitation
+      description: Доступно адресату и владельцу пространства.
+      responses:
+        '200':
+          description: Успешный ответ.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Invitation'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    patch:
+      tags:
+        - Приглашения
+      summary: Принять, отклонить или отменить приглашение
+      operationId: decideInvitation
+      description: >-
+        Адресат принимает (ACCEPTED) или отклоняет (DECLINED) приглашение. Владелец отменяет его (CANCELLED).
+        Повтор того же решения допустим. Другое решение для закрытого приглашения вызовет конфликт.
+      parameters:
+        - $ref: '#/components/parameters/CsrfHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/InvitationDecision'
+            example:
+              decision: ACCEPTED
+      responses:
+        '200':
+          description: Успешный ответ.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Invitation'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '415':
+          $ref: '#/components/responses/UnsupportedMedia'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /tasks:
+    get:
+      tags:
+        - Задачи
+      summary: Найти задачи во всех своих пространствах
+      operationId: listAllTasks
+      description: >-
+        В общую выдачу входят доступные задачи независимо от исполнителя. В режиме KANBAN две колонки, OPEN и
+        DONE. В DONE входят задачи с конечным статусом.
+      parameters:
+        - $ref: '#/components/parameters/page'
+        - $ref: '#/components/parameters/size'
+        - $ref: '#/components/parameters/view'
+        - $ref: '#/components/parameters/q'
+        - $ref: '#/components/parameters/sort'
+        - $ref: '#/components/parameters/assigneeId'
+        - $ref: '#/components/parameters/filterStatusId'
+        - $ref: '#/components/parameters/filterTagId'
+        - $ref: '#/components/parameters/tagIds'
+        - $ref: '#/components/parameters/deadlineFrom'
+        - $ref: '#/components/parameters/deadlineUntil'
+        - $ref: '#/components/parameters/deadlinePeriod'
+        - $ref: '#/components/parameters/zoneId'
+      responses:
+        '200':
+          description: Успешный ответ.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TaskPage'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+  /spaces/{spaceId}/tasks:
+    parameters:
+      - $ref: '#/components/parameters/spaceId'
+    get:
+      tags:
+        - Задачи
+      summary: Найти задачи пространства
+      operationId: listSpaceTasks
+      description: >-
+        Все участники, включая гостей, видят задачи. В режиме KANBAN каждому статусу соответствует колонка, даже
+        если она пуста.
+      parameters:
+        - $ref: '#/components/parameters/page'
+        - $ref: '#/components/parameters/size'
+        - $ref: '#/components/parameters/view'
+        - $ref: '#/components/parameters/q'
+        - $ref: '#/components/parameters/sort'
+        - $ref: '#/components/parameters/assigneeId'
+        - $ref: '#/components/parameters/filterStatusId'
+        - $ref: '#/components/parameters/filterTagId'
+        - $ref: '#/components/parameters/tagIds'
+        - $ref: '#/components/parameters/deadlineFrom'
+        - $ref: '#/components/parameters/deadlineUntil'
+        - $ref: '#/components/parameters/deadlinePeriod'
+        - $ref: '#/components/parameters/zoneId'
+      responses:
+        '200':
+          description: Успешный ответ.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TaskPage'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+    post:
+      tags:
+        - Задачи
+      summary: Создать задачу
+      operationId: createTask
+      description: >-
+        MEMBER может оставить задачу свободной или назначить её себе. OWNER также может выбрать другого участника
+        с ролью MEMBER или OWNER. При создании сервер записывает событие CREATED.
+      parameters:
+        - $ref: '#/components/parameters/CsrfHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TaskCreate'
+            example:
+              title: Забронировать аудиторию
+              priority: HIGH
+      responses:
+        '201':
+          description: Ресурс создан.
+          headers:
+            Location:
+              $ref: '#/components/headers/Location'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Task'
+        '400':
+          description: Неверные поля задачи или формат JSON.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+              example:
+                code: VALIDATION_FAILED
+                message: Invalid request data
+                fieldErrors:
+                  - field: title
+                    code: REQUIRED
+                    message: Field is required
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '415':
+          $ref: '#/components/responses/UnsupportedMedia'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+  /spaces/{spaceId}/tasks/{taskId}:
+    parameters:
+      - $ref: '#/components/parameters/spaceId'
+      - $ref: '#/components/parameters/taskId'
+    get:
+      tags:
+        - Задачи
+      summary: Получить задачу
+      operationId: getTask
+      responses:
+        '200':
+          description: Успешный ответ.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Task'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+    patch:
+      tags:
+        - Задачи
+      summary: Изменить поля задачи
+      operationId: editTask
+      description: >-
+        Передайте хотя бы одно поле. Пропущенные поля сохраняются. Значение null очищает описание или срок, а
+        tagIds заменяет весь набор тегов. Пустой массив снимает все теги. Изменять задачу могут владелец, автор
+        с ролью MEMBER и исполнитель с ролью MEMBER при assigneeCanEdit=true. Само разрешение меняют только владелец
+        или автор. Фактические изменения попадают в историю как UPDATED.
+      parameters:
+        - $ref: '#/components/parameters/CsrfHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TaskPatch'
+            example:
+              description: null
+              priority: HIGH
+      responses:
+        '200':
+          description: Успешный ответ.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Task'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '415':
+          $ref: '#/components/responses/UnsupportedMedia'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+    delete:
+      tags:
+        - Задачи
+      summary: Удалить задачу
+      operationId: deleteTask
+      description: Удалить задачу может владелец или её автор с ролью MEMBER. Обязателен параметр confirm=true.
+      parameters:
+        - $ref: '#/components/parameters/CsrfHeader'
+        - $ref: '#/components/parameters/confirm'
+      responses:
+        '204':
+          description: Операция выполнена. Ответ не содержит тела.
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+  /spaces/{spaceId}/tasks/{taskId}/status:
+    parameters:
+      - $ref: '#/components/parameters/spaceId'
+      - $ref: '#/components/parameters/taskId'
+    put:
+      tags:
+        - Задачи
+      summary: Сменить статус задачи
+      operationId: changeTaskStatus
+      description: >-
+        Статус должен принадлежать этому пространству. Изменять его могут владелец, автор или исполнитель с ролью
+        MEMBER, а у свободной задачи любой MEMBER. Разрешение assigneeCanEdit не требуется.
+      parameters:
+        - $ref: '#/components/parameters/CsrfHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/StatusChange'
+      responses:
+        '200':
+          description: Успешный ответ.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Task'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '415':
+          $ref: '#/components/responses/UnsupportedMedia'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+  /spaces/{spaceId}/tasks/{taskId}/changes:
+    parameters:
+      - $ref: '#/components/parameters/spaceId'
+      - $ref: '#/components/parameters/taskId'
+    get:
+      tags:
+        - Задачи
+      summary: Получить историю изменений задачи
+      operationId: listTaskChanges
+      description: Сначала идут самые ранние события. При одинаковом времени сервер сортирует их по идентификатору.
+      parameters:
+        - $ref: '#/components/parameters/page'
+        - $ref: '#/components/parameters/size'
+      responses:
+        '200':
+          description: Успешный ответ.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TaskChangePage'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+  /spaces/{spaceId}/tasks/{taskId}/claim:
+    parameters:
+      - $ref: '#/components/parameters/spaceId'
+      - $ref: '#/components/parameters/taskId'
+    post:
+      tags:
+        - Исполнители
+      summary: Взять задачу на себя
+      operationId: claimTask
+      description: >-
+        Участник с ролью MEMBER или OWNER берёт свободную задачу на себя. Если исполнитель уже назначен, сервер
+        вернёт TASK_ASSIGNMENT_CONFLICT. Передайте пустой JSON-объект.
+      parameters:
+        - $ref: '#/components/parameters/CsrfHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Claim'
+            example: {}
+      responses:
+        '200':
+          description: Успешный ответ.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Task'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: У задачи уже есть исполнитель.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+              example:
+                code: TASK_ASSIGNMENT_CONFLICT
+                message: Task is already assigned
+        '415':
+          $ref: '#/components/responses/UnsupportedMedia'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+    delete:
+      tags:
+        - Исполнители
+      summary: Снять назначение и получить задачу
+      operationId: releaseTask
+      description: >-
+        Владелец может снять любое назначение. Участник может отказаться только от задачи, которую сам взял через
+        claim или claims.
+      parameters:
+        - $ref: '#/components/parameters/CsrfHeader'
+      responses:
+        '200':
+          description: Успешный ответ.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Task'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+  /spaces/{spaceId}/tasks/{taskId}/claims:
+    parameters:
+      - $ref: '#/components/parameters/spaceId'
+      - $ref: '#/components/parameters/taskId'
+    post:
+      tags:
+        - Исполнители
+      summary: Создать назначение на себя
+      operationId: createTaskClaim
+      description: >-
+        Участник с ролью MEMBER или OWNER берёт свободную задачу на себя. Если исполнитель уже назначен, сервер
+        вернёт TASK_ASSIGNMENT_CONFLICT. Укажите заголовок Content-Type со значением application/json. Тело можно
+        опустить или передать пустой объект.
+      parameters:
+        - $ref: '#/components/parameters/CsrfHeader'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Claim'
+            example: {}
+      responses:
+        '201':
+          description: Ресурс создан.
+          headers:
+            Location:
+              $ref: '#/components/headers/Location'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Task'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: У задачи уже есть исполнитель.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+              example:
+                code: TASK_ASSIGNMENT_CONFLICT
+                message: Task is already assigned
+        '415':
+          $ref: '#/components/responses/UnsupportedMedia'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+  /spaces/{spaceId}/tasks/{taskId}/assignment:
+    parameters:
+      - $ref: '#/components/parameters/spaceId'
+      - $ref: '#/components/parameters/taskId'
+    put:
+      tags:
+        - Исполнители
+      summary: Назначить исполнителя
+      operationId: assignTask
+      description: Владелец может назначить или заменить исполнителя. Допустимы роли MEMBER и OWNER.
+      parameters:
+        - $ref: '#/components/parameters/CsrfHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Assignment'
+      responses:
+        '200':
+          description: Успешный ответ.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Task'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '415':
+          $ref: '#/components/responses/UnsupportedMedia'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+    delete:
+      tags:
+        - Исполнители
+      summary: Снять назначение без тела ответа
+      operationId: unassignTask
+      description: >-
+        Владелец может снять любое назначение. Участник может отказаться только от задачи, которую сам взял через
+        claim или claims.
+      parameters:
+        - $ref: '#/components/parameters/CsrfHeader'
+      responses:
+        '204':
+          description: Операция выполнена. Ответ не содержит тела.
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+  /spaces/{spaceId}/statuses:
+    parameters:
+      - $ref: '#/components/parameters/spaceId'
+    get:
+      tags:
+        - Статусы
+      summary: Получить статусы по порядку
+      operationId: listStatuses
+      responses:
+        '200':
+          description: Успешный ответ.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/TaskStatus'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+    post:
+      tags:
+        - Статусы
+      summary: Добавить промежуточный статус
+      operationId: createStatus
+      description: Владелец добавляет статус перед конечным.
+      parameters:
+        - $ref: '#/components/parameters/CsrfHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CatalogName'
+            example:
+              name: В работе
+      responses:
+        '201':
+          description: Ресурс создан.
+          headers:
+            Location:
+              $ref: '#/components/headers/Location'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TaskStatus'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '415':
+          $ref: '#/components/responses/UnsupportedMedia'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+  /spaces/{spaceId}/statuses/{statusId}:
+    parameters:
+      - $ref: '#/components/parameters/spaceId'
+      - $ref: '#/components/parameters/statusId'
+    patch:
+      tags:
+        - Статусы
+      summary: Переименовать статус
+      operationId: renameStatus
+      description: Только для владельца. Можно переименовать и начальный, и конечный статус.
+      parameters:
+        - $ref: '#/components/parameters/CsrfHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CatalogName'
+      responses:
+        '200':
+          description: Успешный ответ.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TaskStatus'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '415':
+          $ref: '#/components/responses/UnsupportedMedia'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+    delete:
+      tags:
+        - Статусы
+      summary: Удалить промежуточный статус
+      operationId: deleteStatus
+      description: >-
+        Владелец подтверждает число задач. Сервер переводит их в начальный статус и сохраняет изменения в истории.
+        Начальный и конечный статусы удалить нельзя.
+      parameters:
+        - $ref: '#/components/parameters/CsrfHeader'
+        - $ref: '#/components/parameters/affectedCount'
+      responses:
+        '204':
+          description: Операция выполнена. Ответ не содержит тела.
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+  /spaces/{spaceId}/status-order:
+    parameters:
+      - $ref: '#/components/parameters/spaceId'
+    put:
+      tags:
+        - Статусы
+      summary: Изменить порядок статусов
+      operationId: reorderStatuses
+      description: Владелец передаёт все статусы ровно по одному разу. INITIAL должен идти первым, FINAL последним.
+      parameters:
+        - $ref: '#/components/parameters/CsrfHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/StatusOrder'
+      responses:
+        '200':
+          description: Успешный ответ.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/TaskStatus'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '415':
+          $ref: '#/components/responses/UnsupportedMedia'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+  /spaces/{spaceId}/statuses/{statusId}/deletion-impact:
+    parameters:
+      - $ref: '#/components/parameters/spaceId'
+      - $ref: '#/components/parameters/statusId'
+    get:
+      tags:
+        - Статусы
+      summary: Узнать число задач в удаляемом статусе
+      operationId: getStatusDeletionImpact
+      description: Только для владельца и только для промежуточного статуса.
+      responses:
+        '200':
+          description: Успешный ответ.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AffectedCount'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+  /spaces/{spaceId}/tags:
+    parameters:
+      - $ref: '#/components/parameters/spaceId'
+    get:
+      tags:
+        - Теги
+      summary: Получить теги пространства
+      operationId: listTags
+      responses:
+        '200':
+          description: Успешный ответ.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/SpaceTag'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+    post:
+      tags:
+        - Теги
+      summary: Создать тег
+      operationId: createTag
+      description: Только для владельца. Название должно быть уникальным в пространстве.
+      parameters:
+        - $ref: '#/components/parameters/CsrfHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CatalogName'
+            example:
+              name: Хакатон
+      responses:
+        '201':
+          description: Ресурс создан.
+          headers:
+            Location:
+              $ref: '#/components/headers/Location'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SpaceTag'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '415':
+          $ref: '#/components/responses/UnsupportedMedia'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+  /spaces/{spaceId}/tags/{tagId}:
+    parameters:
+      - $ref: '#/components/parameters/spaceId'
+      - $ref: '#/components/parameters/tagId'
+    patch:
+      tags:
+        - Теги
+      summary: Переименовать тег
+      operationId: renameTag
+      description: Только для владельца. Название должно быть уникальным в пространстве.
+      parameters:
+        - $ref: '#/components/parameters/CsrfHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CatalogName'
+      responses:
+        '200':
+          description: Успешный ответ.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SpaceTag'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '415':
+          $ref: '#/components/responses/UnsupportedMedia'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+    delete:
+      tags:
+        - Теги
+      summary: Удалить тег
+      operationId: deleteTag
+      description: >-
+        Владелец подтверждает число задач. Сервер снимает тег и записывает изменения в историю. Сами задачи сохраняются.
+      parameters:
+        - $ref: '#/components/parameters/CsrfHeader'
+        - $ref: '#/components/parameters/affectedCount'
+      responses:
+        '204':
+          description: Операция выполнена. Ответ не содержит тела.
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+  /spaces/{spaceId}/tags/{tagId}/deletion-impact:
+    parameters:
+      - $ref: '#/components/parameters/spaceId'
+      - $ref: '#/components/parameters/tagId'
+    get:
+      tags:
+        - Теги
+      summary: Узнать число задач с тегом
+      operationId: getTagDeletionImpact
+      description: Только для владельца.
+      responses:
+        '200':
+          description: Успешный ответ.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AffectedCount'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+  /spaces/{spaceId}/tasks/{taskId}/tags:
+    parameters:
+      - $ref: '#/components/parameters/spaceId'
+      - $ref: '#/components/parameters/taskId'
+    get:
+      tags:
+        - Теги
+      summary: Получить теги задачи
+      operationId: listTaskTags
+      description: Для замены тегов используйте поле tagIds при редактировании задачи.
+      responses:
+        '200':
+          description: Успешный ответ.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/SpaceTag'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+  /spaces/{spaceId}/analytics:
+    parameters:
+      - $ref: '#/components/parameters/spaceId'
+    get:
+      tags:
+        - Аналитика
+      summary: Получить статистику пространства
+      operationId: getSpaceAnalytics
+      description: >-
+        Доступно всем участникам пространства. Можно опустить обе границы периода или передать обе, причём from
+        должно быть раньше to. Период ограничивает total по дате создания, overdue по сроку задачи. Распределение
+        по статусам всегда текущее.
+      parameters:
+        - $ref: '#/components/parameters/from'
+        - $ref: '#/components/parameters/to'
+      responses:
+        '200':
+          description: Успешный ответ.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AnalyticsSnapshot'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /spaces/{spaceId}/memberships/{userId}/analytics:
+    parameters:
+      - $ref: '#/components/parameters/spaceId'
+      - $ref: '#/components/parameters/userId'
+    get:
+      tags:
+        - Аналитика
+      summary: Получить статистику исполнителя
+      operationId: getMemberAnalytics
+      description: >-
+        Учитываются текущие назначения. MEMBER видит свои показатели, OWNER также видит показатели других владельцев
+        и участников MEMBER. Гостям доступ закрыт. Можно опустить обе границы периода или передать обе, причём
+        from должно быть раньше to. Период ограничивает total по дате создания, overdue по сроку задачи. Распределение
+        по статусам всегда текущее.
+      parameters:
+        - $ref: '#/components/parameters/from'
+        - $ref: '#/components/parameters/to'
+      responses:
+        '200':
+          description: Успешный ответ.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AnalyticsSnapshot'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+components:
+  securitySchemes:
+    sessionAuth:
+      type: apiKey
+      in: cookie
+      name: JSESSIONID
+      description: Идентификатор текущей HTTP-сессии. Для защищённых операций сначала войдите или зарегистрируйтесь.
+  parameters:
+    spaceId:
+      name: spaceId
+      in: path
+      required: true
+      description: Пространство
+      schema:
+        type: string
+        format: uuid
+    taskId:
+      name: taskId
+      in: path
+      required: true
+      description: Задача
+      schema:
+        type: string
+        format: uuid
+    userId:
+      name: userId
+      in: path
+      required: true
+      description: Участник
+      schema:
+        type: string
+        format: uuid
+    invitationId:
+      name: invitationId
+      in: path
+      required: true
+      description: Приглашение
+      schema:
+        type: string
+        format: uuid
+    statusId:
+      name: statusId
+      in: path
+      required: true
+      description: Статус
+      schema:
+        type: string
+        format: uuid
+    tagId:
+      name: tagId
+      in: path
+      required: true
+      description: Тег
+      schema:
+        type: string
+        format: uuid
+    owner:
+      name: owner
+      in: path
+      required: true
+      description: Владелец аватара (UUID в нижнем регистре)
+      schema:
+        type: string
+        format: uuid
+    key:
+      name: key
+      in: path
+      required: true
+      description: Текущая версия аватара (UUID в нижнем регистре)
+      schema:
+        type: string
+        format: uuid
+    CsrfHeader:
+      name: X-CSRF-TOKEN
+      in: header
+      required: true
+      description: Токен из GET /auth/csrf для текущей сессии.
+      schema:
+        type: string
+        minLength: 1
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      description: >-
+        Новый UUID для каждой операции. При повторе того же запроса используйте прежний ключ. Повтор с другими
+        данными вызывает конфликт.
+      schema:
+        type: string
+        format: uuid
+    page:
+      name: page
+      in: query
+      required: false
+      description: Номер страницы.
+      schema:
+        type: integer
+        format: int32
+        minimum: 0
+        default: 0
+    size:
+      name: size
+      in: query
+      required: false
+      description: Максимальное число элементов на странице.
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 100
+        default: 20
+    name:
+      name: name
+      in: query
+      required: false
+      description: >-
+        Фрагмент названия без учёта регистра, до 150 символов после нормализации. Пустая строка снимает фильтр.
+      schema:
+        type: string
+    confirmed:
+      name: confirmed
+      in: query
+      required: true
+      description: Для удаления пространства передайте confirmed=true.
+      schema:
+        type: boolean
+        enum:
+          - true
+    confirm:
+      name: confirm
+      in: query
+      required: true
+      description: Для удаления задачи передайте confirm=true.
+      schema:
+        type: boolean
+        enum:
+          - true
+    affectedCount:
+      name: affectedCount
+      in: query
+      required: true
+      description: Точное число задач из deletion-impact, включая ноль. При расхождении сервер вернёт 409.
+      schema:
+        type: integer
+        format: int64
+        minimum: 0
+    view:
+      name: view
+      in: query
+      required: false
+      description: >-
+        Режим вывода. CALENDAR включает только задачи со сроком. KANBAN добавляет columns. Регистр значения не
+        важен.
+      schema:
+        type: string
+        enum:
+          - BACKLOG
+          - KANBAN
+          - CALENDAR
+        default: BACKLOG
+    q:
+      name: q
+      in: query
+      required: false
+      description: Поиск подстроки в названии или описании без учёта регистра.
+      schema:
+        type: string
+        minLength: 1
+    sort:
+      name: sort
+      in: query
+      required: false
+      description: >-
+        По возрастанию. По умолчанию BACKLOG сортируется по дате создания, KANBAN по позиции статуса, CALENDAR
+        по сроку. Задачи без срока при сортировке DEADLINE идут последними. Регистр значения не важен.
+      schema:
+        type: string
+        enum:
+          - CREATED
+          - STATUS
+          - DEADLINE
+    assigneeId:
+      name: assigneeId
+      in: query
+      required: false
+      description: Исполнитель задачи.
+      schema:
+        type: string
+        format: uuid
+    filterStatusId:
+      name: statusId
+      in: query
+      required: false
+      description: Статус задачи.
+      schema:
+        type: string
+        format: uuid
+    filterTagId:
+      name: tagId
+      in: query
+      required: false
+      description: Один тег. Нельзя сочетать с tagIds.
+      schema:
+        type: string
+        format: uuid
+    tagIds:
+      name: tagIds
+      in: query
+      required: false
+      description: Задача должна иметь все указанные теги. Передайте UUID через запятую в одном параметре, без
+        tagId.
+      schema:
+        type: array
+        items:
+          type: string
+          format: uuid
+        minItems: 1
+      style: form
+      explode: false
+    deadlineFrom:
+      name: deadlineFrom
+      in: query
+      required: false
+      description: Начало интервала включительно. Укажите смещение или Z.
+      schema:
+        type: string
+        format: date-time
+    deadlineUntil:
+      name: deadlineUntil
+      in: query
+      required: false
+      description: >-
+        Верхняя граница срока, не входит в интервал. Если обе границы заданы, конец должен быть позже начала.
+      schema:
+        type: string
+        format: date-time
+    deadlinePeriod:
+      name: deadlinePeriod
+      in: query
+      required: false
+      description: >-
+        Сегодня или текущая неделя с понедельника. Нужен zoneId. Нельзя сочетать с deadlineFrom или deadlineUntil.
+        Регистр значения не важен.
+      schema:
+        type: string
+        enum:
+          - TODAY
+          - WEEK
+    zoneId:
+      name: zoneId
+      in: query
+      required: false
+      description: Часовой пояс для deadlinePeriod. Без периода указывать нельзя.
+      schema:
+        type: string
+        example: Europe/Moscow
+    from:
+      name: from
+      in: query
+      required: false
+      description: Начало периода включительно. Используйте время UTC с суффиксом Z.
+      schema:
+        type: string
+        format: date-time
+        pattern: ^[0-9]{4}-.*Z$
+    to:
+      name: to
+      in: query
+      required: false
+      description: Верхняя граница периода, не входит в интервал. Используйте время UTC с суффиксом Z.
+      schema:
+        type: string
+        format: date-time
+        pattern: ^[0-9]{4}-.*Z$
+  schemas:
+    ApiError:
+      type: object
+      additionalProperties: false
+      required:
+        - code
+        - message
+      properties:
+        code:
+          type: string
+          enum:
+            - VALIDATION_FAILED
+            - MALFORMED_JSON
+            - INVALID_ACCOUNT_CODE
+            - INVALID_CREDENTIALS
+            - UNAUTHENTICATED
+            - INVALID_CSRF_TOKEN
+            - INVALID_CURRENT_PASSWORD
+            - FORBIDDEN
+            - NOT_FOUND
+            - INVITATION_CONFLICT
+            - IDEMPOTENCY_CONFLICT
+            - REGISTRATION_CONFLICT
+            - USERNAME_UNAVAILABLE
+            - LAST_OWNER
+            - MEMBERSHIP_CHANGE_CONFLICT
+            - TASK_ASSIGNMENT_CONFLICT
+            - EMAIL_UNAVAILABLE
+            - EMAIL_NOT_VERIFIED
+            - PAYLOAD_TOO_LARGE
+            - UNSUPPORTED_MEDIA_TYPE
+            - ACCOUNT_CODE_RATE_LIMITED
+            - INTERNAL_ERROR
+            - SERVICE_UNAVAILABLE
+            - MEDIA_STORAGE_UNAVAILABLE
+        message:
+          type: string
+        fieldErrors:
+          type: array
+          items:
+            $ref: '#/components/schemas/FieldError'
+    FieldError:
+      type: object
+      additionalProperties: false
+      required:
+        - field
+        - code
+        - message
+      properties:
+        field:
+          type: string
+        code:
+          type: string
+          enum:
+            - REQUIRED
+            - INVALID_TYPE
+            - BLANK
+            - TOO_SHORT
+            - TOO_LONG
+            - INVALID_FORMAT
+            - INVALID_REFERENCE
+            - RESERVED
+            - UNKNOWN_FIELD
+            - COMPROMISED_PASSWORD
+            - INVALID_IMAGE
+            - INVALID_DIMENSIONS
+        message:
+          type: string
+    RegisterRequest:
+      type: object
+      required:
+        - username
+        - displayName
+        - email
+        - password
+      properties:
+        username:
+          type: string
+          minLength: 3
+          maxLength: 30
+          pattern: ^[A-Za-z][A-Za-z0-9]*(?:[._-][A-Za-z0-9]+)*$
+          description: >-
+            От 3 до 30 символов. Логин начинается с латинской буквы. Точка, дефис и подчёркивание допустимы только
+            между группами букв и цифр. Логины уникальны без учёта регистра. Имена admin, root, support, system
+            и didgeridoo зарезервированы.
+        displayName:
+          type: string
+          minLength: 1
+          pattern: ^(?![\s\S]*[\u0000-\u001F\u007F-\u009F\u061C\u200E\u200F\u202A-\u202E\u2066-\u2069])
+          description: >-
+            От 1 до 100 символов после удаления крайних пробелов и нормализации Unicode (NFC). Сервер отклоняет
+            управляющие символы и символы управления направлением текста.
+        email:
+          type: string
+          minLength: 1
+          description: >-
+            Адрес из символов ASCII длиной до 254 символов после удаления крайних пробелов. Сервер проверяет уникальность
+            без учёта регистра.
+        password:
+          type: string
+          format: password
+          writeOnly: true
+          minLength: 8
+          maxLength: 128
+          description: >-
+            От 8 до 128 символов. Регистр и пробелы сохраняются. Пароль не должен встречаться в базе скомпрометированных
+            паролей.
+    LoginRequest:
+      type: object
+      required:
+        - identifier
+        - password
+      properties:
+        identifier:
+          type: string
+          minLength: 1
+          description: Логин или электронная почта.
+        password:
+          type: string
+          format: password
+          writeOnly: true
+          minLength: 1
+    CsrfTokenResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - token
+      properties:
+        token:
+          type: string
+          minLength: 1
+      example:
+        token: example-csrf-token-7d4b2e
+    UserResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - username
+        - displayName
+        - email
+        - avatarUrl
+      properties:
+        id:
+          type: string
+          format: uuid
+        username:
+          type: string
+          minLength: 3
+          maxLength: 30
+          pattern: ^[A-Za-z][A-Za-z0-9]*(?:[._-][A-Za-z0-9]+)*$
+          description: >-
+            От 3 до 30 символов. Логин начинается с латинской буквы. Точка, дефис и подчёркивание допустимы только
+            между группами букв и цифр. Логины уникальны без учёта регистра. Имена admin, root, support, system
+            и didgeridoo зарезервированы.
+        displayName:
+          type: string
+          minLength: 1
+          pattern: ^(?![\s\S]*[\u0000-\u001F\u007F-\u009F\u061C\u200E\u200F\u202A-\u202E\u2066-\u2069])
+          description: >-
+            От 1 до 100 символов после удаления крайних пробелов и нормализации Unicode (NFC). Сервер отклоняет
+            управляющие символы и символы управления направлением текста.
+          maxLength: 100
+        email:
+          type: string
+          format: email
+          maxLength: 254
+        avatarUrl:
+          type:
+            - string
+            - 'null'
+          format: uri
+      example:
+        id: 550e8400-e29b-41d4-a716-446655440000
+        username: ivan.ivanov
+        displayName: Иван Иванов
+        email: ivan@example.com
+        avatarUrl: null
+    ChangeUsernameRequest:
+      type: object
+      required:
+        - username
+        - password
+      properties:
+        username:
+          type: string
+          minLength: 3
+          maxLength: 30
+          pattern: ^[A-Za-z][A-Za-z0-9]*(?:[._-][A-Za-z0-9]+)*$
+          description: >-
+            От 3 до 30 символов. Логин начинается с латинской буквы. Точка, дефис и подчёркивание допустимы только
+            между группами букв и цифр. Логины уникальны без учёта регистра. Имена admin, root, support, system
+            и didgeridoo зарезервированы.
+        password:
+          type: string
+          format: password
+          writeOnly: true
+          minLength: 1
+    UpdateProfileRequest:
+      type: object
+      required:
+        - displayName
+      properties:
+        displayName:
+          type: string
+          minLength: 1
+          pattern: ^(?![\s\S]*[\u0000-\u001F\u007F-\u009F\u061C\u200E\u200F\u202A-\u202E\u2066-\u2069])
+          description: >-
+            От 1 до 100 символов после удаления крайних пробелов и нормализации Unicode (NFC). Сервер отклоняет
+            управляющие символы и символы управления направлением текста.
+    AvatarUploadRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - avatar
+      properties:
+        avatar:
+          type: string
+          format: binary
+          description: Один файл PNG или JPEG размером до 5 МиБ. Каждая сторона от 200 до 4096 пикселей.
+    EmailRequest:
+      type: object
+      required:
+        - email
+      properties:
+        email:
+          type: string
+          minLength: 1
+          description: >-
+            Адрес из символов ASCII длиной до 254 символов после удаления крайних пробелов. Сервер проверяет уникальность
+            без учёта регистра.
+    VerificationCode:
+      type: object
+      required:
+        - code
+      properties:
+        code:
+          type: string
+          pattern: ^[0-9]{6}$
+          description: Шесть цифр из письма, включая начальные нули. Код действует 15 минут.
+          example: '012345'
+    ResetPasswordRequest:
+      type: object
+      required:
+        - email
+        - code
+        - password
+      properties:
+        email:
+          type: string
+          minLength: 1
+          description: >-
+            Адрес из символов ASCII длиной до 254 символов после удаления крайних пробелов. Сервер проверяет уникальность
+            без учёта регистра.
+        code:
+          type: string
+          pattern: ^[0-9]{6}$
+          description: Шесть цифр из письма, включая начальные нули. Код действует 15 минут.
+          example: '012345'
+        password:
+          type: string
+          format: password
+          writeOnly: true
+          minLength: 8
+          maxLength: 128
+          description: >-
+            От 8 до 128 символов. Регистр и пробелы сохраняются. Пароль не должен встречаться в базе скомпрометированных
+            паролей.
+    PasswordChangeRequest:
+      type: object
+      required:
+        - currentPassword
+      properties:
+        currentPassword:
+          type: string
+          format: password
+          writeOnly: true
+          minLength: 1
+    PasswordChangeConfirmation:
+      type: object
+      required:
+        - currentPassword
+        - password
+        - code
+      properties:
+        currentPassword:
+          type: string
+          format: password
+          writeOnly: true
+          minLength: 1
+        password:
+          type: string
+          format: password
+          writeOnly: true
+          minLength: 8
+          maxLength: 128
+          description: >-
+            От 8 до 128 символов. Регистр и пробелы сохраняются. Пароль не должен встречаться в базе скомпрометированных
+            паролей.
+        code:
+          type: string
+          pattern: ^[0-9]{6}$
+          description: Шесть цифр из письма, включая начальные нули. Код действует 15 минут.
+          example: '012345'
+    EmailChangeRequest:
+      type: object
+      required:
+        - currentPassword
+        - email
+      properties:
+        currentPassword:
+          type: string
+          format: password
+          writeOnly: true
+          minLength: 1
+        email:
+          type: string
+          minLength: 1
+          description: >-
+            Адрес из символов ASCII длиной до 254 символов после удаления крайних пробелов. Сервер проверяет уникальность
+            без учёта регистра.
+    EmailChangeConfirmation:
+      type: object
+      required:
+        - currentPassword
+        - email
+        - code
+      properties:
+        currentPassword:
+          type: string
+          format: password
+          writeOnly: true
+          minLength: 1
+        email:
+          type: string
+          minLength: 1
+          description: >-
+            Адрес из символов ASCII длиной до 254 символов после удаления крайних пробелов. Сервер проверяет уникальность
+            без учёта регистра.
+        code:
+          type: string
+          pattern: ^[0-9]{6}$
+          description: Шесть цифр из письма, включая начальные нули. Код действует 15 минут.
+          example: '012345'
+    SpaceName:
+      type: object
+      additionalProperties: false
+      required:
+        - name
+      properties:
+        name:
+          type: string
+          minLength: 1
+          pattern: ^(?![\s\S]*[\u0000-\u001F\u007F-\u009F\u061C\u200E\u200F\u202A-\u202E\u2066-\u2069])
+          description: >-
+            От 1 до 150 символов после удаления крайних пробелов и нормализации NFC. Управляющие символы запрещены.
+    SpaceSummary:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - name
+        - createdAt
+        - updatedAt
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+    SpacePage:
+      type: object
+      additionalProperties: false
+      required:
+        - items
+        - page
+        - size
+        - totalElements
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/SpaceSummary'
+        page:
+          type: integer
+          format: int32
+          minimum: 0
+        size:
+          type: integer
+          minimum: 1
+          maximum: 100
+        totalElements:
+          type: integer
+          format: int64
+          minimum: 0
+    SpaceRole:
+      type: string
+      enum:
+        - OWNER
+        - MEMBER
+        - GUEST
+    SpaceMember:
+      type: object
+      additionalProperties: false
+      required:
+        - userId
+        - username
+        - displayName
+        - avatarUrl
+        - role
+        - joinedAt
+      properties:
+        userId:
+          type: string
+          format: uuid
+        username:
+          type: string
+        displayName:
+          type: string
+        avatarUrl:
+          type:
+            - string
+            - 'null'
+          format: uri
+        role:
+          $ref: '#/components/schemas/SpaceRole'
+        joinedAt:
+          type: string
+          format: date-time
+    MemberPage:
+      type: object
+      additionalProperties: false
+      required:
+        - items
+        - page
+        - size
+        - totalElements
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/SpaceMember'
+        page:
+          type: integer
+          format: int32
+          minimum: 0
+        size:
+          type: integer
+          minimum: 1
+          maximum: 100
+        totalElements:
+          type: integer
+          format: int64
+          minimum: 0
+    AffectedCount:
+      type: object
+      additionalProperties: false
+      required:
+        - affectedCount
+      properties:
+        affectedCount:
+          type: integer
+          format: int64
+          minimum: 0
+    RoleChange:
+      oneOf:
+        - type: object
+          additionalProperties: false
+          required:
+            - role
+          properties:
+            role:
+              type: string
+              enum:
+                - MEMBER
+                - OWNER
+        - type: object
+          additionalProperties: false
+          required:
+            - role
+          properties:
+            role:
+              type: string
+              enum:
+                - GUEST
+            affectedCount:
+              type: integer
+              format: int64
+              minimum: 0
+              description: При переходе с другой роли укажите число назначений из assignment-impact.
+    DepartureRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        successorId:
+          type: string
+          format: uuid
+          description: Преемник с ролью MEMBER.
+        deleteSpace:
+          type: boolean
+          default: false
+        allowAutomaticDeletion:
+          type: boolean
+          default: true
+          description: Задайте false, чтобы не удалять пространство автоматически при выходе последнего владельца.
+      not:
+        required:
+          - successorId
+          - deleteSpace
+        properties:
+          successorId:
+            type: string
+            format: uuid
+          deleteSpace:
+            const: true
+    Departure:
+      type: object
+      additionalProperties: false
+      required:
+        - spaceId
+        - outcome
+        - successorId
+      properties:
+        spaceId:
+          type: string
+          format: uuid
+        outcome:
+          type: string
+          enum:
+            - LEFT
+            - TRANSFERRED
+            - SPACE_DELETED
+        successorId:
+          type:
+            - string
+            - 'null'
+          format: uuid
+    InvitationRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - username
+      properties:
+        username:
+          type: string
+          minLength: 3
+          maxLength: 30
+          pattern: ^[A-Za-z][A-Za-z0-9]*(?:[._-][A-Za-z0-9]+)*$
+          description: >-
+            От 3 до 30 символов. Логин начинается с латинской буквы. Точка, дефис и подчёркивание допустимы только
+            между группами букв и цифр. Логины уникальны без учёта регистра. Имена admin, root, support, system
+            и didgeridoo зарезервированы.
+        role:
+          $ref: '#/components/schemas/SpaceRole'
+          default: MEMBER
+    Invitation:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - spaceId
+        - spaceName
+        - inviteeId
+        - inviterId
+        - role
+        - state
+        - createdAt
+        - updatedAt
+      properties:
+        id:
+          type: string
+          format: uuid
+        spaceId:
+          type: string
+          format: uuid
+        spaceName:
+          type: string
+        inviteeId:
+          type: string
+          format: uuid
+        inviterId:
+          type:
+            - string
+            - 'null'
+          format: uuid
+        role:
+          $ref: '#/components/schemas/SpaceRole'
+        state:
+          type: string
+          enum:
+            - PENDING
+            - ACCEPTED
+            - DECLINED
+            - CANCELLED
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+    InvitationDecision:
+      type: object
+      additionalProperties: false
+      required:
+        - decision
+      properties:
+        decision:
+          type: string
+          enum:
+            - ACCEPTED
+            - DECLINED
+            - CANCELLED
+    InvitationPage:
+      type: object
+      additionalProperties: false
+      required:
+        - items
+        - page
+        - size
+        - totalElements
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Invitation'
+        page:
+          type: integer
+          format: int32
+          minimum: 0
+        size:
+          type: integer
+          minimum: 1
+          maximum: 100
+        totalElements:
+          type: integer
+          format: int64
+          minimum: 0
+    Priority:
+      type: string
+      enum:
+        - LOW
+        - MEDIUM
+        - HIGH
+        - URGENT
+    TaskCreate:
+      type: object
+      additionalProperties: false
+      required:
+        - title
+      properties:
+        title:
+          type: string
+          minLength: 1
+          maxLength: 255
+          pattern: '[^\u0009-\u000D\u001C-\u0020\u1680\u2000-\u2006\u2008-\u200A\u2028-\u2029\u205F\u3000]'
+          description: Название не может состоять только из пробельных символов.
+        description:
+          type:
+            - string
+            - 'null'
+        deadline:
+          type:
+            - string
+            - 'null'
+          format: date-time
+        priority:
+          $ref: '#/components/schemas/Priority'
+          default: MEDIUM
+        assigneeCanEdit:
+          type: boolean
+          default: false
+        tagIds:
+          type: array
+          items:
+            type: string
+            format: uuid
+          uniqueItems: true
+          description: Идентификаторы тегов этого пространства без повторов.
+        statusId:
+          type: string
+          format: uuid
+          description: Если пропущен, сервер выбирает статус с минимальной позицией.
+        assigneeId:
+          type:
+            - string
+            - 'null'
+          format: uuid
+    TaskPatch:
+      type: object
+      additionalProperties: false
+      properties:
+        title:
+          type: string
+          minLength: 1
+          maxLength: 255
+          pattern: '[^\u0009-\u000D\u001C-\u0020\u1680\u2000-\u2006\u2008-\u200A\u2028-\u2029\u205F\u3000]'
+          description: Название не может состоять только из пробельных символов.
+        description:
+          type:
+            - string
+            - 'null'
+        deadline:
+          type:
+            - string
+            - 'null'
+          format: date-time
+        priority:
+          $ref: '#/components/schemas/Priority'
+        assigneeCanEdit:
+          type: boolean
+        tagIds:
+          type: array
+          items:
+            type: string
+            format: uuid
+          uniqueItems: true
+          description: Идентификаторы тегов этого пространства без повторов.
+      minProperties: 1
+    Task:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - spaceId
+        - creatorId
+        - statusId
+        - title
+        - description
+        - deadline
+        - priority
+        - assigneeCanEdit
+        - tagIds
+        - assigneeId
+        - assignmentSource
+        - createdAt
+        - updatedAt
+      properties:
+        id:
+          type: string
+          format: uuid
+        spaceId:
+          type: string
+          format: uuid
+        creatorId:
+          type:
+            - string
+            - 'null'
+          format: uuid
+        statusId:
+          type: string
+          format: uuid
+        title:
+          type: string
+          minLength: 1
+          maxLength: 255
+          pattern: '[^\u0009-\u000D\u001C-\u0020\u1680\u2000-\u2006\u2008-\u200A\u2028-\u2029\u205F\u3000]'
+          description: Название не может состоять только из пробельных символов.
+        description:
+          type:
+            - string
+            - 'null'
+        deadline:
+          type:
+            - string
+            - 'null'
+          format: date-time
+        priority:
+          $ref: '#/components/schemas/Priority'
+        assigneeCanEdit:
+          type: boolean
+        tagIds:
+          type: array
+          items:
+            type: string
+            format: uuid
+          uniqueItems: true
+          description: Идентификаторы тегов этого пространства без повторов.
+        assigneeId:
+          type:
+            - string
+            - 'null'
+          format: uuid
+        assignmentSource:
+          type:
+            - string
+            - 'null'
+          enum:
+            - DIRECT
+            - SELF_CLAIM
+            - null
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+      example:
+        id: 586f23ee-299b-4dd1-9064-2012d18a843f
+        spaceId: c77de994-97e4-4c96-b71d-e02af6fa7011
+        creatorId: 550e8400-e29b-41d4-a716-446655440000
+        statusId: 6937c570-08ab-4004-bdbc-40fc8c35f2d5
+        title: Забронировать аудиторию
+        description: null
+        priority: HIGH
+        assigneeCanEdit: false
+        assigneeId: null
+        assignmentSource: null
+        deadline: null
+        createdAt: '2026-12-15T10:00:00Z'
+        updatedAt: '2026-12-15T10:00:00Z'
+        tagIds: []
+    StatusChange:
+      type: object
+      additionalProperties: false
+      required:
+        - statusId
+      properties:
+        statusId:
+          type: string
+          format: uuid
+    Assignment:
+      type: object
+      additionalProperties: false
+      required:
+        - assigneeId
+      properties:
+        assigneeId:
+          type: string
+          format: uuid
+    Claim:
+      type: object
+      additionalProperties: false
+    KanbanColumn:
+      type: object
+      additionalProperties: false
+      required:
+        - key
+        - name
+        - taskIds
+      properties:
+        key:
+          type: string
+          description: UUID статуса в пространстве либо OPEN или DONE в общей выдаче.
+        name:
+          type: string
+        taskIds:
+          type: array
+          items:
+            type: string
+            format: uuid
+    TaskPage:
+      type: object
+      additionalProperties: false
+      required:
+        - items
+        - page
+        - size
+        - totalElements
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Task'
+        page:
+          type: integer
+          format: int32
+          minimum: 0
+        size:
+          type: integer
+          minimum: 1
+          maximum: 100
+        totalElements:
+          type: integer
+          format: int64
+          minimum: 0
+        columns:
+          type: array
+          items:
+            $ref: '#/components/schemas/KanbanColumn'
+          description: Только в режиме KANBAN. Колонки содержат ID задач текущей страницы.
+    FieldChange:
+      type: object
+      additionalProperties: false
+      required:
+        - old
+        - new
+      properties:
+        old:
+          type:
+            - string
+            - boolean
+            - 'null'
+        new:
+          type:
+            - string
+            - boolean
+            - 'null'
+    TaskChange:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - taskId
+        - actorId
+        - kind
+        - changedFields
+        - createdAt
+      properties:
+        id:
+          type: string
+          format: uuid
+        taskId:
+          type: string
+          format: uuid
+        actorId:
+          type:
+            - string
+            - 'null'
+          format: uuid
+        kind:
+          type: string
+          enum:
+            - CREATED
+            - UPDATED
+        changedFields:
+          type: object
+          additionalProperties:
+            $ref: '#/components/schemas/FieldChange'
+          description: Имена полей или tags.<UUID> для тегов. UUID и даты представлены строками.
+          example:
+            priority:
+              old: MEDIUM
+              new: HIGH
+        createdAt:
+          type: string
+          format: date-time
+    TaskChangePage:
+      type: object
+      additionalProperties: false
+      required:
+        - items
+        - page
+        - size
+        - totalElements
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/TaskChange'
+        page:
+          type: integer
+          format: int32
+          minimum: 0
+        size:
+          type: integer
+          minimum: 1
+          maximum: 100
+        totalElements:
+          type: integer
+          format: int64
+          minimum: 0
+    CatalogName:
+      type: object
+      additionalProperties: false
+      required:
+        - name
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 100
+          pattern: '[^\u0009-\u000D\u001C-\u0020\u1680\u2000-\u2006\u2008-\u200A\u2028-\u2029\u205F\u3000]'
+          description: Название не может состоять только из пробельных символов.
+    TaskStatus:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - name
+        - kind
+        - position
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        kind:
+          type: string
+          enum:
+            - INITIAL
+            - INTERMEDIATE
+            - FINAL
+        position:
+          type: integer
+          format: int32
+          minimum: 0
+    StatusOrder:
+      type: object
+      additionalProperties: false
+      required:
+        - orderedIds
+      properties:
+        orderedIds:
+          type: array
+          items:
+            type: string
+            format: uuid
+          minItems: 2
+          uniqueItems: true
+    SpaceTag:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - name
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+    StatusCount:
+      type: object
+      additionalProperties: false
+      required:
+        - statusId
+        - name
+        - position
+        - count
+      properties:
+        statusId:
+          type: string
+          format: uuid
+        name:
+          type: string
+        position:
+          type: integer
+          format: int32
+          minimum: 0
+        count:
+          type: integer
+          format: int64
+          minimum: 0
+    AnalyticsSnapshot:
+      type: object
+      additionalProperties: false
+      required:
+        - total
+        - overdue
+        - statuses
+      properties:
+        total:
+          type: integer
+          format: int64
+          minimum: 0
+          description: Число существующих задач по дате создания.
+        overdue:
+          type: integer
+          format: int64
+          minimum: 0
+          description: Число незавершённых задач с истёкшим сроком по дате дедлайна.
+        statuses:
+          type: array
+          items:
+            $ref: '#/components/schemas/StatusCount'
+          description: Текущее распределение по статусам, включая пустые статусы. Период на него не влияет.
+      example:
+        total: 2
+        overdue: 0
+        statuses:
+          - statusId: 6937c570-08ab-4004-bdbc-40fc8c35f2d5
+            name: To do
+            position: 0
+            count: 2
+          - statusId: ba993a8c-afdd-49e9-af10-b3808d3532a1
+            name: Done
+            position: 1
+            count: 0
+  headers:
+    SessionCookie:
+      description: Cookie текущей сессии. После входа или регистрации сохраните новое значение.
+      schema:
+        type: string
+      example: JSESSIONID=example; Path=/; Secure; HttpOnly; SameSite=Lax
+    Location:
+      description: Относительный URI созданного ресурса.
+      required: true
+      schema:
+        type: string
+        format: uri-reference
+    NoStore:
+      description: Ответ нельзя сохранять в кэше.
+      schema:
+        type: string
+  responses:
+    BadRequest:
+      description: >-
+        Ошибка данных (VALIDATION_FAILED), формата JSON (MALFORMED_JSON) или кода из письма (INVALID_ACCOUNT_CODE).
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiError'
+    Unauthorized:
+      description: >-
+        Сессия отсутствует или отозвана (UNAUTHENTICATED). При неверном логине или пароле сервер возвращает INVALID_CREDENTIALS.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiError'
+          example:
+            code: UNAUTHENTICATED
+            message: Требуется аутентификация
+    Forbidden:
+      description: >-
+        Недостаточно прав (FORBIDDEN), неверный CSRF-токен (INVALID_CSRF_TOKEN) или текущий пароль (INVALID_CURRENT_PASSWORD).
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiError'
+          example:
+            code: INVALID_CSRF_TOKEN
+            message: CSRF-токен отсутствует или недействителен
+    NotFound:
+      description: Ресурс не найден или недоступен пользователю (NOT_FOUND).
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiError'
+          example:
+            code: NOT_FOUND
+            message: Resource not found
+    Conflict:
+      description: Конфликт с текущим состоянием. Причина указана в поле code.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiError'
+    TooLarge:
+      description: Файл или запрос превышает допустимый размер (PAYLOAD_TOO_LARGE).
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiError'
+          example:
+            code: PAYLOAD_TOO_LARGE
+            message: Размер аватара не должен превышать 5 МиБ
+    UnsupportedMedia:
+      description: Неподдерживаемый тип содержимого (UNSUPPORTED_MEDIA_TYPE).
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiError'
+    RateLimited:
+      description: Превышен лимит выдачи кодов (ACCOUNT_CODE_RATE_LIMITED).
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiError'
+          example:
+            code: ACCOUNT_CODE_RATE_LIMITED
+            message: Повторите запрос позже
+    InternalError:
+      description: Внутренняя ошибка сервиса (INTERNAL_ERROR).
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiError'
+    Unavailable:
+      description: Сервис или хранилище аватаров временно недоступны (SERVICE_UNAVAILABLE, MEDIA_STORAGE_UNAVAILABLE).
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiError'
+security:
+  - sessionAuth: []
