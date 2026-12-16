@@ -8,7 +8,7 @@ import java.util.UUID;
 
 @Component
 public class AvatarUrls {
-    public static final String PATH = "/api/v1/avatars";
+    public static final String PATH = "/api/v1/users";
     private final String base;
 
     AvatarUrls(
@@ -26,7 +26,7 @@ public class AvatarUrls {
         base = uri.toASCIIString().replaceFirst("/+$", "");
     }
 
-    public String forUser(UUID userId, String key) {
-        return key == null ? null : base + PATH + "/" + userId + "/" + key + ".png";
+    public String forUser(UUID userId, boolean hasAvatar) {
+        return hasAvatar ? base + PATH + "/" + userId + "/avatar" : null;
     }
 }

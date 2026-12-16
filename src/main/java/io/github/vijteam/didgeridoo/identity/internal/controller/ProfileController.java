@@ -1,6 +1,8 @@
 package io.github.vijteam.didgeridoo.identity.internal.controller;
 
 import io.github.vijteam.didgeridoo.identity.internal.avatar.AvatarUrls;
+import io.github.vijteam.didgeridoo.identity.internal.dto.ChangeDisplayNameRequest;
+import io.github.vijteam.didgeridoo.identity.internal.dto.ChangeUsernameRequest;
 import io.github.vijteam.didgeridoo.identity.internal.dto.UserResponse;
 import io.github.vijteam.didgeridoo.identity.internal.service.ProfileService;
 
@@ -11,9 +13,6 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
-import tools.jackson.databind.JsonNode;
-
-import java.util.List;
 import java.util.UUID;
 
 @RestController
@@ -34,19 +33,16 @@ public class ProfileController {
 
     @PatchMapping(value = "/users/me/username", consumes = "application/json")
     public UserResponse changeUsername(
-            @AuthenticationPrincipal UUID userId, @RequestBody JsonNode body) {
-        IdentityRequest.validate(body, List.of("username", "password"));
-        return UserResponse.from(
-                profiles.changeUsername(
-                        userId, body.get("username").asString(), body.get("password").asString()),
-                avatarUrls);
+            @AuthenticationPrincipal UUID userId, @RequestBody ChangeUsernameRequest request) {
+        request.validate();
+        return UserResponse.from(profiles.changeUsername(userId, request.username()), avatarUrls);
     }
 
     @PatchMapping(value = "/profiles/me", consumes = "application/json")
     public UserResponse changeDisplayName(
-            @AuthenticationPrincipal UUID userId, @RequestBody JsonNode body) {
-        IdentityRequest.validate(body, List.of("displayName"));
+            @AuthenticationPrincipal UUID userId, @RequestBody ChangeDisplayNameRequest request) {
+        request.validate();
         return UserResponse.from(
-                profiles.changeDisplayName(userId, body.get("displayName").asString()), avatarUrls);
+                profiles.changeDisplayName(userId, request.displayName()), avatarUrls);
     }
 }

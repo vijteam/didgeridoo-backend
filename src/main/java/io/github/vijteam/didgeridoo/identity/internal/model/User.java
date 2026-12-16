@@ -35,14 +35,8 @@ public class User {
     @Column(name = "password_hash", nullable = false, length = 255)
     private String passwordHash;
 
-    @Column(name = "email_verified_at")
-    private Instant emailVerifiedAt;
-
-    @Column(name = "session_version", nullable = false)
-    private long sessionVersion;
-
-    @Column(name = "avatar_storage_key", length = 500)
-    private String avatarStorageKey;
+    @Column(name = "has_avatar", nullable = false)
+    private boolean hasAvatar;
 
     @CreationTimestamp
     @Column(name = "created_at", nullable = false, updatable = false)
@@ -71,23 +65,8 @@ public class User {
         this.displayName = UserFieldValidator.displayName(newDisplayName);
     }
 
-    public void changeAvatarStorageKey(UUID key) {
-        this.avatarStorageKey = key == null ? null : key.toString();
-    }
-
-    public void verifyEmail(Instant verifiedAt) {
-        this.emailVerifiedAt = verifiedAt;
-    }
-
-    public void replacePassword(String newPasswordHash) {
-        this.passwordHash = UserFieldValidator.passwordHash(newPasswordHash);
-        this.sessionVersion++;
-    }
-
-    public void changeVerifiedEmail(String newEmail, Instant verifiedAt) {
-        this.email = UserFieldValidator.email(newEmail);
-        this.emailVerifiedAt = verifiedAt;
-        this.sessionVersion++;
+    public void setHasAvatar(boolean hasAvatar) {
+        this.hasAvatar = hasAvatar;
     }
 
     public UUID getId() {
@@ -110,16 +89,8 @@ public class User {
         return passwordHash;
     }
 
-    public Instant getEmailVerifiedAt() {
-        return emailVerifiedAt;
-    }
-
-    public long getSessionVersion() {
-        return sessionVersion;
-    }
-
-    public String getAvatarStorageKey() {
-        return avatarStorageKey;
+    public boolean hasAvatar() {
+        return hasAvatar;
     }
 
     public Instant getCreatedAt() {

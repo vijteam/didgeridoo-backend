@@ -1,6 +1,7 @@
 package io.github.vijteam.didgeridoo.identity.internal.controller;
 
 import io.github.vijteam.didgeridoo.identity.internal.avatar.AvatarUrls;
+import io.github.vijteam.didgeridoo.identity.internal.dto.LoginRequest;
 import io.github.vijteam.didgeridoo.identity.internal.dto.UserResponse;
 import io.github.vijteam.didgeridoo.identity.internal.service.LoginService;
 
@@ -15,10 +16,6 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
-
-import tools.jackson.databind.JsonNode;
-
-import java.util.List;
 
 @RestController
 @RequestMapping("/api/v1/auth")
@@ -43,10 +40,12 @@ public class SessionController {
 
     @PostMapping(value = "/login", consumes = "application/json")
     public UserResponse login(
-            @RequestBody JsonNode body, HttpServletRequest request, HttpServletResponse response) {
-        IdentityRequest.validate(body, List.of("identifier", "password"));
-        var user = login.login(body.get("identifier").asString(), body.get("password").asString());
-        sessions.start(user.getId(), user.getSessionVersion(), request, response);
+            @RequestBody LoginRequest fields,
+            HttpServletRequest request,
+            HttpServletResponse response) {
+        fields.validate();
+        var user = login.login(fields.identifier(), fields.password());
+        sessions.start(user.getId(), request, response);
         return UserResponse.from(user, avatarUrls);
     }
 
