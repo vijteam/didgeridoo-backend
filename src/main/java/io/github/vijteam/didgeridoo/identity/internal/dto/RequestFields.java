@@ -17,7 +17,9 @@ record RequestFields(
                     Map.of(),
                     List.of(
                             new FieldValidationException.Violation(
-                                    "body", FieldErrorCode.INVALID_TYPE, "Expected a JSON object")));
+                                    "body",
+                                    FieldErrorCode.INVALID_TYPE,
+                                    "Expected a JSON object")));
         }
 
         var fields = new HashMap<String, String>();

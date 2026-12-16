@@ -7,8 +7,7 @@ import io.github.vijteam.didgeridoo.shared.FieldValidationException;
 import java.util.List;
 
 public record ChangeUsernameRequest(
-        String username,
-        List<FieldValidationException.Violation> violations) {
+        String username, List<FieldValidationException.Violation> violations) {
     @JsonCreator(mode = JsonCreator.Mode.DELEGATING)
     public static ChangeUsernameRequest fromJson(Object body) {
         var fields = RequestFields.read(body, "username");

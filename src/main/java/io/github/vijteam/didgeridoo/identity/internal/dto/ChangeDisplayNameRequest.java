@@ -7,8 +7,7 @@ import io.github.vijteam.didgeridoo.shared.FieldValidationException;
 import java.util.List;
 
 public record ChangeDisplayNameRequest(
-        String displayName,
-        List<FieldValidationException.Violation> violations) {
+        String displayName, List<FieldValidationException.Violation> violations) {
     @JsonCreator(mode = JsonCreator.Mode.DELEGATING)
     public static ChangeDisplayNameRequest fromJson(Object body) {
         var fields = RequestFields.read(body, "displayName");

@@ -7,16 +7,12 @@ import io.github.vijteam.didgeridoo.shared.FieldValidationException;
 import java.util.List;
 
 public record LoginRequest(
-        String identifier,
-        String password,
-        List<FieldValidationException.Violation> violations) {
+        String identifier, String password, List<FieldValidationException.Violation> violations) {
     @JsonCreator(mode = JsonCreator.Mode.DELEGATING)
     public static LoginRequest fromJson(Object body) {
         var fields = RequestFields.read(body, "identifier", "password");
         return new LoginRequest(
-                fields.get("identifier"),
-                fields.get("password"),
-                fields.violations());
+                fields.get("identifier"), fields.get("password"), fields.violations());
     }
 
     public void validate() {
