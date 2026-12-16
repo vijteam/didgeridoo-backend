@@ -3,22 +3,16 @@ package io.github.vijteam.didgeridoo.identity.internal.controller;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import io.github.vijteam.didgeridoo.TestcontainersConfiguration;
-import io.github.vijteam.didgeridoo.identity.internal.model.User;
 import io.github.vijteam.didgeridoo.identity.internal.repository.UserRepository;
 
 import jakarta.servlet.ServletContext;
 
 import org.junit.jupiter.api.AfterEach;
-import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.context.annotation.Import;
-import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
-import org.springframework.test.context.DynamicPropertyRegistry;
-import org.springframework.test.context.DynamicPropertySource;
 
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
@@ -29,11 +23,7 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.security.MessageDigest;
 import java.time.Duration;
-import java.util.HexFormat;
 import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
@@ -51,8 +41,6 @@ class IdentitySessionHttpTest {
     private static final String PROFILE = "/profiles/me";
     private static final String SESSION_COOKIE = "JSESSIONID=";
 
-    @TempDir static Path passwordRanges;
-
     @LocalServerPort private int port;
     @Autowired private ServletContext servletContext;
     @Autowired private UserRepository users;
@@ -60,20 +48,6 @@ class IdentitySessionHttpTest {
 
     private final HttpClient http =
             HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build();
-
-    @DynamicPropertySource
-    static void configurePasswordRanges(DynamicPropertyRegistry properties) {
-        properties.add("DIDGERIDOO_PWNED_PASSWORDS_DIR", () -> passwordRanges.toString());
-    }
-
-    @BeforeAll
-    static void writePasswordRange() throws Exception {
-        byte[] hash =
-                MessageDigest.getInstance("SHA-1")
-                        .digest(PASSWORD.getBytes(StandardCharsets.UTF_8));
-        String prefix = HexFormat.of().withUpperCase().formatHex(hash).substring(0, 5);
-        Files.writeString(passwordRanges.resolve(prefix + ".txt"), "0".repeat(35) + ":1\n");
-    }
 
     @AfterEach
     void closeClient() {
@@ -115,6 +89,16 @@ class IdentitySessionHttpTest {
         assertThat(cookieHeader(logout).toLowerCase(Locale.ROOT)).contains("max-age=0");
         assertError(get(SPACES, currentCookie), 401, "UNAUTHENTICATED");
         json(get(SPACES, cookie(secondSession)), 200);
+    }
+
+    @Test
+    void deletedAccountCannotUseExistingSession() throws Exception {
+        var account = newAccount();
+        var registration = register(account, grant(null));
+        var user = json(registration, 201);
+        var session = grant(cookie(registration));
+        users.deleteById(UUID.fromString(user.get("id").asString()));
+        assertError(get(ME, session.cookie()), 401, "UNAUTHENTICATED");
     }
 
     @Test
@@ -210,10 +194,10 @@ class IdentitySessionHttpTest {
         String spacePath = SPACES + "/" + json(space, 201).get("id").asString();
 
         String uppercase = account.username().toUpperCase(Locale.ROOT);
-        assertThat(json(rename(uppercase, PASSWORD, session), 200).get("username").asString())
+        assertThat(json(rename(uppercase, session), 200).get("username").asString())
                 .isEqualTo(uppercase);
         String renamed = "renamed-" + account.username();
-        var changed = rename(renamed, PASSWORD, session);
+        var changed = rename(renamed, session);
         assertThat(changed.headers().allValues("Set-Cookie")).isEmpty();
         assertThat(json(changed, 200).get("id").asString()).isEqualTo(id);
         var updated = patch(PROFILE, Map.of("displayName", "\u00a0Cafe\u0301 😀\u2003"), session);
@@ -237,13 +221,13 @@ class IdentitySessionHttpTest {
         var anonymous = grant(null);
         var displayName = Map.of("displayName", "Updated");
         assertError(patch(PROFILE, displayName, anonymous), 401, "UNAUTHENTICATED");
-        assertError(rename("unavailable", PASSWORD, anonymous), 401, "UNAUTHENTICATED");
+        assertError(rename("unavailable", anonymous), 401, "UNAUTHENTICATED");
 
         var registration = register(newAccount(), grant(null));
         var session = grant(cookie(registration));
         var withoutCsrf = new Grant(session.cookie(), null);
         assertError(patch(PROFILE, displayName, withoutCsrf), 403, "INVALID_CSRF_TOKEN");
-        assertError(rename("unavailable", PASSWORD, withoutCsrf), 403, "INVALID_CSRF_TOKEN");
+        assertError(rename("unavailable", withoutCsrf), 403, "INVALID_CSRF_TOKEN");
         assertFieldError(
                 patch(PROFILE, Map.of("displayName", "\u00a0"), session), "displayName", "BLANK");
         assertFieldError(
@@ -254,19 +238,15 @@ class IdentitySessionHttpTest {
     }
 
     @Test
-    void renameRequiresCurrentPasswordAndRejectsReservedOrExistingUsername() throws Exception {
+    void renameRejectsReservedOrExistingUsername() throws Exception {
         var registration = register(newAccount(), grant(null));
         var taken = newAccount();
         json(register(taken, grant(null)), 201);
         var session = grant(cookie(registration));
-        String candidate = newAccount().username();
-        assertFieldError(
-                patch(USERNAME, Map.of("username", candidate), session), "password", "REQUIRED");
-        assertFieldError(rename(candidate, "", session), "password", "REQUIRED");
-        assertError(rename(candidate, PASSWORD.strip(), session), 403, "INVALID_CURRENT_PASSWORD");
-        assertFieldError(rename("AdMiN", PASSWORD, session), "username", "RESERVED");
+        assertFieldError(patch(USERNAME, Map.of(), session), "username", "REQUIRED");
+        assertFieldError(rename("AdMiN", session), "username", "RESERVED");
         assertError(
-                rename(taken.username().toUpperCase(Locale.ROOT), PASSWORD, session),
+                rename(taken.username().toUpperCase(Locale.ROOT), session),
                 409,
                 "USERNAME_UNAVAILABLE");
         assertThat(json(get(ME, session.cookie()), 200)).isEqualTo(json(registration, 201));
@@ -288,13 +268,13 @@ class IdentitySessionHttpTest {
                     executor.submit(
                             () -> {
                                 barrier.await(10, TimeUnit.SECONDS);
-                                return rename(candidate, PASSWORD, firstSession);
+                                return rename(candidate, firstSession);
                             });
             var secondRename =
                     executor.submit(
                             () -> {
                                 barrier.await(10, TimeUnit.SECONDS);
-                                return rename(uppercase, PASSWORD, secondSession);
+                                return rename(uppercase, secondSession);
                             });
             var firstResponse = firstRename.get(25, TimeUnit.SECONDS);
             var secondResponse = secondRename.get(25, TimeUnit.SECONDS);
@@ -315,36 +295,12 @@ class IdentitySessionHttpTest {
         }
     }
 
-    @Test
-    void loginSupportsLegacyBcryptWithoutTruncatingPassword() throws Exception {
-        var account = newAccount();
-        String legacyPassword = "B".repeat(69) + "z9!";
-        var user =
-                users.saveAndFlush(
-                        new User(
-                                account.username(),
-                                "Legacy",
-                                account.email(),
-                                new BCryptPasswordEncoder().encode(legacyPassword)));
-        var anonymous = grant(null);
-        assertError(
-                login(account.username(), legacyPassword + "extra", anonymous),
-                401,
-                "INVALID_CREDENTIALS");
-        assertThat(
-                        json(login(account.username(), legacyPassword, anonymous), 200)
-                                .get("id")
-                                .asString())
-                .isEqualTo(user.getId().toString());
-    }
-
     private HttpResponse<String> register(Account account, Grant grant) throws Exception {
         return send("POST", "/auth/register", registration(account), grant.cookie(), grant.token());
     }
 
-    private HttpResponse<String> rename(String username, String password, Grant session)
-            throws Exception {
-        return patch(USERNAME, Map.of("username", username, "password", password), session);
+    private HttpResponse<String> rename(String username, Grant session) throws Exception {
+        return patch(USERNAME, Map.of("username", username), session);
     }
 
     private HttpResponse<String> patch(String path, Map<String, String> fields, Grant session)

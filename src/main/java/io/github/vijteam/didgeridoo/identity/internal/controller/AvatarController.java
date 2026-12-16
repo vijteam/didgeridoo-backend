@@ -65,12 +65,12 @@ public class AvatarController {
         avatars.delete(owner);
     }
 
-    @GetMapping(AvatarUrls.PATH + "/{owner}/{key}.png")
-    public ResponseEntity<byte[]> read(@PathVariable String owner, @PathVariable String key) {
+    @GetMapping(AvatarUrls.PATH + "/{owner}/avatar")
+    public ResponseEntity<byte[]> read(@PathVariable String owner) {
         return ResponseEntity.ok()
                 .contentType(MediaType.IMAGE_PNG)
                 .cacheControl(CacheControl.noStore())
-                .body(avatars.read(avatarId(owner), avatarId(key)));
+                .body(avatars.read(avatarId(owner)));
     }
 
     private static UUID avatarId(String key) {

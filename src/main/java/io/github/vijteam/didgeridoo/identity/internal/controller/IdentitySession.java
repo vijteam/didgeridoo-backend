@@ -24,11 +24,9 @@ class IdentitySession {
         this.contexts = contexts;
     }
 
-    void start(
-            UUID userId, long version, HttpServletRequest request, HttpServletResponse response) {
+    void start(UUID userId, HttpServletRequest request, HttpServletResponse response) {
         var authentication =
                 UsernamePasswordAuthenticationToken.authenticated(userId, null, List.of());
-        authentication.setDetails(version);
         sessionAuthentication.onAuthentication(authentication, request, response);
         var context = SecurityContextHolder.createEmptyContext();
         context.setAuthentication(authentication);

@@ -1,18 +1,15 @@
 package io.github.vijteam.didgeridoo.identity.internal.controller;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.mockito.Mockito.doThrow;
 
 import io.github.vijteam.didgeridoo.TestcontainersConfiguration;
 import io.github.vijteam.didgeridoo.identity.api.UserDirectory;
 import io.github.vijteam.didgeridoo.identity.internal.avatar.AvatarService;
-import io.github.vijteam.didgeridoo.identity.internal.avatar.AvatarStorage;
 import io.github.vijteam.didgeridoo.identity.internal.model.User;
 import io.github.vijteam.didgeridoo.identity.internal.repository.UserRepository;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
@@ -20,24 +17,21 @@ import org.springframework.context.annotation.Import;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
-import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
+import java.awt.Color;
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
-import java.io.IOException;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
-import java.nio.file.Path;
 import java.time.Duration;
 import java.util.Map;
 import java.util.Set;
@@ -54,21 +48,18 @@ class AvatarHttpTest {
     private static final String PASSWORD = "avatar-http-fixture";
     private static final String BOUNDARY = "avatar-test-boundary";
 
-    @TempDir static Path temp;
     @Autowired private UserRepository users;
     @Autowired private UserDirectory directory;
     @Autowired private PasswordEncoder passwords;
     @Autowired private JsonMapper mapper;
     @Autowired private AvatarService avatars;
     @Autowired private PlatformTransactionManager transactions;
-    @MockitoSpyBean private AvatarStorage storage;
     @LocalServerPort private int port;
     private final HttpClient http =
             HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build();
 
     @DynamicPropertySource
     static void configure(DynamicPropertyRegistry properties) {
-        properties.add("AVATAR_STORAGE_DIRECTORY", () -> storageRoot().toString());
         properties.add("AVATAR_PUBLIC_BASE_URL", () -> PUBLIC_BASE);
     }
 
@@ -82,8 +73,7 @@ class AvatarHttpTest {
         var owner = account();
         URI first = url(upload(owner.session(), image("png", 400, 240)), 200);
         assertThat(first.toString())
-                .startsWith(PUBLIC_BASE + "/api/v1/avatars/" + owner.id() + "/");
-        assertThat(Files.isRegularFile(diskPath(first))).isTrue();
+                .isEqualTo(PUBLIC_BASE + "/api/v1/users/" + owner.id() + "/avatar");
         assertThat(directory.findById(owner.id()).orElseThrow().avatarUrl())
                 .isEqualTo(first.toString());
         assertThat(directory.findByUsername(owner.username()).orElseThrow().avatarUrl())
@@ -95,10 +85,8 @@ class AvatarHttpTest {
 
         // The multipart filename and MIME type are deliberately inconsistent with the JPEG.
         URI second = url(upload(owner.session(), image("jpeg", 240, 300)), 200);
-        assertThat(second).isNotEqualTo(first);
+        assertThat(second).isEqualTo(first);
         assertPng(get(second.getPath(), null));
-        assertThat(Files.exists(diskPath(first))).isFalse();
-        assertError(get(first.getPath(), null), 404, "NOT_FOUND");
         var differentOwner = account();
         assertThat(send("DELETE", AVATAR, differentOwner.session(), null, null).statusCode())
                 .isEqualTo(204);
@@ -108,7 +96,6 @@ class AvatarHttpTest {
         assertThat(send("DELETE", AVATAR, owner.session(), null, null).statusCode()).isEqualTo(204);
         assertThat(json(get(ME, owner.session()), 200).get("avatarUrl").isNull()).isTrue();
         assertThat(directory.findById(owner.id()).orElseThrow().avatarUrl()).isNull();
-        assertThat(Files.exists(diskPath(second))).isFalse();
         assertError(get(second.getPath(), null), 404, "NOT_FOUND");
     }
 
@@ -131,75 +118,24 @@ class AvatarHttpTest {
     }
 
     @Test
-    void storageFailureBeforeCommitPreservesProfileAndExistingAvatar() throws Exception {
-        var owner = account();
-        var original = url(upload(owner.session(), image("png", 210, 210)), 200);
-        Path backup = temp.resolve("backup-" + owner.id());
-        Files.move(storageRoot(), backup);
-        Files.createFile(storageRoot());
-        try {
-            assertError(
-                    upload(owner.session(), image("png", 240, 240)),
-                    503,
-                    "MEDIA_STORAGE_UNAVAILABLE");
-            assertError(
-                    send("DELETE", AVATAR, owner.session(), null, null),
-                    503,
-                    "MEDIA_STORAGE_UNAVAILABLE");
-            assertError(get(original.getPath(), null), 503, "MEDIA_STORAGE_UNAVAILABLE");
-            assertThat(url(get(ME, owner.session()), 200)).isEqualTo(original);
-        } finally {
-            Files.delete(storageRoot());
-            Files.move(backup, storageRoot());
-        }
-        assertPng(get(original.getPath(), null));
-    }
-
-    @Test
-    void rollbackRemovesOnlyTheNewFileAndPreservesOriginalAvatar() throws Exception {
+    void rollbackPreservesOriginalAvatar() throws Exception {
         var owner = account();
         var original = url(upload(owner.session(), image("png", 220, 220)), 200);
-        byte[] processed = image("png", 200, 200);
-        String rolledBackKey =
-                new TransactionTemplate(transactions)
-                        .execute(
-                                transaction -> {
-                                    String key =
-                                            avatars.replace(owner.id(), processed)
-                                                    .getAvatarStorageKey();
-                                    assertThat(Files.exists(storageRoot().resolve(key + ".png")))
-                                            .isTrue();
-                                    assertThat(Files.exists(diskPath(original))).isTrue();
-                                    transaction.setRollbackOnly();
-                                    return key;
-                                });
-        assertThat(Files.exists(storageRoot().resolve(rolledBackKey + ".png"))).isFalse();
+        byte[] before = get(original.getPath(), null).body();
+        var replacement = new BufferedImage(200, 200, BufferedImage.TYPE_INT_RGB);
+        replacement.setRGB(0, 0, Color.WHITE.getRGB());
+        var output = new ByteArrayOutputStream();
+        ImageIO.write(replacement, "png", output);
+        byte[] processed = output.toByteArray();
+        new TransactionTemplate(transactions)
+                .executeWithoutResult(
+                        transaction -> {
+                            avatars.replace(owner.id(), processed);
+                            transaction.setRollbackOnly();
+                        });
+        assertThat(get(original.getPath(), null).body()).isEqualTo(before);
         assertThat(url(get(ME, owner.session()), 200)).isEqualTo(original);
         assertPng(get(original.getPath(), null));
-    }
-
-    @Test
-    void cleanupFailureCannotExposeRetiredFiles() throws Exception {
-        var owner = account();
-        var original = url(upload(owner.session(), image("png", 220, 220)), 200);
-        UUID retired =
-                UUID.fromString(diskPath(original).getFileName().toString().replace(".png", ""));
-        doThrow(new IOException("test storage cleanup failure")).when(storage).delete(retired);
-        var replacement = url(upload(owner.session(), image("png", 240, 240)), 200);
-        assertThat(Files.exists(diskPath(original))).isTrue();
-        assertError(get(original.getPath(), null), 404, "NOT_FOUND");
-        assertError(
-                get(
-                        replacement
-                                .getPath()
-                                .replace(owner.id().toString(), UUID.randomUUID().toString()),
-                        null),
-                404,
-                "NOT_FOUND");
-        assertError(
-                get("/api/v1/avatars/" + owner.id() + "/not-a-key.png", null), 404, "NOT_FOUND");
-        assertThat(url(get(ME, owner.session()), 200)).isEqualTo(replacement);
-        assertPng(get(replacement.getPath(), null));
     }
 
     private Account account() throws Exception {
@@ -313,14 +249,6 @@ class AvatarHttpTest {
         var image = ImageIO.read(new ByteArrayInputStream(response.body()));
         assertThat(image.getWidth()).isEqualTo(200);
         assertThat(image.getHeight()).isEqualTo(200);
-    }
-
-    private static Path storageRoot() {
-        return temp.resolve("avatars");
-    }
-
-    private static Path diskPath(URI url) {
-        return storageRoot().resolve(Path.of(url.getPath()).getFileName().toString());
     }
 
     private static byte[] image(String format, int width, int height) throws Exception {

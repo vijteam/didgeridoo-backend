@@ -16,6 +16,6 @@ public record UserResponse(
                 user.getUsername(),
                 user.getDisplayName(),
                 user.getEmail(),
-                urls.forUser(user.getId(), user.getAvatarStorageKey()));
+                urls.forUser(user.getId(), user.hasAvatar()));
     }
 }

@@ -6,7 +6,6 @@ import io.github.vijteam.didgeridoo.shared.FieldErrorCode;
 import io.github.vijteam.didgeridoo.shared.FieldValidationException;
 
 import java.awt.RenderingHints;
-import java.awt.geom.AffineTransform;
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
@@ -68,9 +67,7 @@ public final class AvatarImage {
                 if (warned.get()) {
                     throw invalidImage();
                 }
-                int orientation =
-                        png ? ExifOrientation.fromPng(payload) : ExifOrientation.fromJpeg(payload);
-                return crop(image, orientation);
+                return crop(image);
             } finally {
                 reader.dispose();
             }
@@ -79,7 +76,7 @@ public final class AvatarImage {
         }
     }
 
-    private static BufferedImage crop(BufferedImage source, int orientation) {
+    private static BufferedImage crop(BufferedImage source) {
         double side = Math.min(source.getWidth(), source.getHeight());
         var result = new BufferedImage(SIZE, SIZE, BufferedImage.TYPE_INT_ARGB);
         var graphics = result.createGraphics();
@@ -87,26 +84,12 @@ public final class AvatarImage {
             graphics.setRenderingHint(
                     RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BICUBIC);
             graphics.scale(SIZE / side, SIZE / side);
-            graphics.transform(orientationTransform(orientation, side));
             graphics.translate((side - source.getWidth()) / 2, (side - source.getHeight()) / 2);
             graphics.drawImage(source, 0, 0, null);
         } finally {
             graphics.dispose();
         }
         return result;
-    }
-
-    private static AffineTransform orientationTransform(int orientation, double side) {
-        return switch (orientation) {
-            case 2 -> new AffineTransform(-1, 0, 0, 1, side, 0);
-            case 3 -> new AffineTransform(-1, 0, 0, -1, side, side);
-            case 4 -> new AffineTransform(1, 0, 0, -1, 0, side);
-            case 5 -> new AffineTransform(0, 1, 1, 0, 0, 0);
-            case 6 -> new AffineTransform(0, 1, -1, 0, side, 0);
-            case 7 -> new AffineTransform(0, -1, -1, 0, side, side);
-            case 8 -> new AffineTransform(0, -1, 1, 0, 0, side);
-            default -> new AffineTransform();
-        };
     }
 
     private static byte[] encode(BufferedImage image) {

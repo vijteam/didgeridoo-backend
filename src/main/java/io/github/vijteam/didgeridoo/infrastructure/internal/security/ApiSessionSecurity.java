@@ -1,6 +1,6 @@
 package io.github.vijteam.didgeridoo.infrastructure.internal.security;
 
-import io.github.vijteam.didgeridoo.identity.api.AccountSessionVersions;
+import io.github.vijteam.didgeridoo.identity.api.AccountExistence;
 import io.github.vijteam.didgeridoo.shared.ApiErrorCode;
 import io.github.vijteam.didgeridoo.shared.web.ApiError;
 
@@ -101,7 +101,7 @@ class ApiSessionSecurity {
             SecurityContextRepository contexts,
             CsrfTokenRepository tokens,
             CsrfTokenRequestHandler requestHandler,
-            AccountSessionVersions versions,
+            AccountExistence accounts,
             ObjectMapper mapper)
             throws Exception {
         var paths = PathPatternRequestMatcher.withDefaults();
@@ -110,24 +110,22 @@ class ApiSessionSecurity {
                 new OrRequestMatcher(
                         paths.matcher(HttpMethod.POST, AUTH_PATH + "/login"),
                         paths.matcher(HttpMethod.POST, AUTH_PATH + "/register"),
-                        paths.matcher(HttpMethod.POST, AUTH_PATH + "/password-reset/request"),
-                        paths.matcher(HttpMethod.POST, AUTH_PATH + "/password-reset/confirm"),
                         logout);
         var trust = new AuthenticationTrustResolverImpl();
 
         http.securityMatcher(paths.matcher("/api/v1/**"))
                 .securityContext(security -> security.securityContextRepository(contexts))
-                .addFilterBefore(new RevokedAccountSessionFilter(versions), CsrfFilter.class)
+                .addFilterBefore(new RevokedAccountSessionFilter(accounts), CsrfFilter.class)
                 .authorizeHttpRequests(
                         requests ->
                                 requests.requestMatchers(
                                                 paths.matcher(HttpMethod.GET, AUTH_PATH + "/csrf"),
                                                 paths.matcher(
                                                         HttpMethod.GET,
-                                                        "/api/v1/avatars/{owner}/{key}.png"),
+                                                        "/api/v1/users/{owner}/avatar"),
                                                 paths.matcher(
                                                         HttpMethod.HEAD,
-                                                        "/api/v1/avatars/{owner}/{key}.png"),
+                                                        "/api/v1/users/{owner}/avatar"),
                                                 publicPosts)
                                         .permitAll()
                                         .anyRequest()

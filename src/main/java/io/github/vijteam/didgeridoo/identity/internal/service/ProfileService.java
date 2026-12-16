@@ -5,11 +5,8 @@ import io.github.vijteam.didgeridoo.identity.internal.model.User;
 import io.github.vijteam.didgeridoo.identity.internal.repository.UserConstraints;
 import io.github.vijteam.didgeridoo.identity.internal.repository.UserRepository;
 import io.github.vijteam.didgeridoo.shared.ApiErrorCode;
-import io.github.vijteam.didgeridoo.shared.FieldErrorCode;
-import io.github.vijteam.didgeridoo.shared.FieldValidationException;
 
 import org.springframework.dao.DataIntegrityViolationException;
-import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -18,11 +15,9 @@ import java.util.UUID;
 @Service
 public class ProfileService {
     private final UserRepository users;
-    private final PasswordEncoder passwordEncoder;
 
-    public ProfileService(UserRepository users, PasswordEncoder passwordEncoder) {
+    public ProfileService(UserRepository users) {
         this.users = users;
-        this.passwordEncoder = passwordEncoder;
     }
 
     @Transactional(readOnly = true)
@@ -32,16 +27,8 @@ public class ProfileService {
     }
 
     @Transactional
-    public User changeUsername(UUID userId, String username, String password) {
-        if (password == null || password.isEmpty()) {
-            throw new FieldValidationException(
-                    "password", FieldErrorCode.REQUIRED, "Необходимо указать пароль");
-        }
+    public User changeUsername(UUID userId, String username) {
         User user = lockCurrent(userId);
-        if (!passwordEncoder.matches(password, user.getPasswordHash())) {
-            throw new IdentityException(
-                    ApiErrorCode.INVALID_CURRENT_PASSWORD, "Текущий пароль указан неверно");
-        }
         user.changeUsername(username);
         try {
             users.flush();
