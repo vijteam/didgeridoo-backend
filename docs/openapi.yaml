@@ -6,12 +6,9 @@ info:
     HTTP API для совместной работы над задачами. Сервер по умолчанию слушает порт 8080.
 
     **Сессия.** Сначала вызовите GET /auth/csrf. Сохраните cookie JSESSIONID и отправляйте её с запросами.
-    Для POST, PATCH, PUT и DELETE передавайте поле token в заголовке X-CSRF-TOKEN, включая регистрацию, вход, восстановление пароля и выход.
+    Для POST, PATCH, PUT и DELETE передавайте поле token в заголовке X-CSRF-TOKEN, включая регистрацию, вход и выход.
     После регистрации или входа сохраните обновлённую cookie и снова запросите токен. После выхода начните с новой сессии. Сессия истекает после суток бездействия.
     Cookie имеет атрибуты Secure, HttpOnly и SameSite=Lax. В локальной коллекции Postman заголовок Cookie передаётся явно.
-
-    **Почта.** В демонстрационной конфигурации почтовые коды отключены. Для отправки нужны SMTP и ACCOUNT_TOKEN_HMAC_KEY (Base64, не менее 32 байт после декодирования).
-    При регистрации и смене пароля сервер сверяет пароль с локальным справочником. Отсутствие нужного диапазона вызывает ошибку 503. В демо есть только диапазон для пароля из коллекции.
 
     **Параметры.** Идентификаторы передаются как UUID. Пространства, задачи и аналитика отклоняют лишние или повторяющиеся параметры запроса.
     Нумерация страниц начинается с нуля. Для пространств, приглашений и участников произведение page и size не должно превышать 2147483647.
@@ -20,9 +17,9 @@ servers:
     description: Локальный сервер для демонстрации в Docker Compose.
 tags:
   - name: Аутентификация
-    description: Регистрация, вход, выход, восстановление пароля и получение CSRF-токена.
+    description: Регистрация, вход, выход и получение CSRF-токена.
   - name: Учётная запись
-    description: Логин, подтверждение почты, смена адреса и пароля.
+    description: Получение учётной записи и изменение логина.
   - name: Профиль
     description: Отображаемое имя, загрузка и получение аватара.
   - name: Пространства
@@ -70,8 +67,8 @@ paths:
       summary: Зарегистрироваться и войти
       operationId: registerUser
       description: >-
-        Сервер сразу создаёт сессию. Если отправка писем настроена, пользователь получит код подтверждения. При
-        занятом логине или адресе сервер вернёт REGISTRATION_CONFLICT.
+        Сервер сразу создаёт сессию. Подтверждение почты не требуется. При занятом логине или адресе сервер вернёт
+        REGISTRATION_CONFLICT.
       security: []
       parameters:
         - $ref: '#/components/parameters/CsrfHeader'
@@ -124,8 +121,6 @@ paths:
           $ref: '#/components/responses/UnsupportedMedia'
         '500':
           $ref: '#/components/responses/InternalError'
-        '503':
-          $ref: '#/components/responses/Unavailable'
   /auth/login:
     post:
       tags:
@@ -198,60 +193,6 @@ paths:
               example: JSESSIONID=; Path=/; Max-Age=0; Secure; HttpOnly; SameSite=Lax
         '403':
           $ref: '#/components/responses/Forbidden'
-  /auth/password-reset/request:
-    post:
-      tags:
-        - Аутентификация
-      summary: Запросить код восстановления пароля
-      operationId: requestPasswordReset
-      description: >-
-        Ответ одинаков для всех корректных адресов. Письмо отправляется только на подтверждённую почту при доступной
-        отправке и в пределах лимита.
-      security: []
-      parameters:
-        - $ref: '#/components/parameters/CsrfHeader'
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/EmailRequest'
-      responses:
-        '202':
-          description: Запрос принят. Ответ не содержит тела.
-        '400':
-          $ref: '#/components/responses/BadRequest'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '415':
-          $ref: '#/components/responses/UnsupportedMedia'
-  /auth/password-reset/confirm:
-    post:
-      tags:
-        - Аутентификация
-      summary: Установить новый пароль по коду
-      operationId: confirmPasswordReset
-      description: Сервер отзывает прежние сессии. Войдите с новым паролем.
-      security: []
-      parameters:
-        - $ref: '#/components/parameters/CsrfHeader'
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/ResetPasswordRequest'
-      responses:
-        '204':
-          description: Операция выполнена. Ответ не содержит тела.
-        '400':
-          $ref: '#/components/responses/BadRequest'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '415':
-          $ref: '#/components/responses/UnsupportedMedia'
-        '503':
-          $ref: '#/components/responses/Unavailable'
   /users/me:
     get:
       tags:
@@ -273,7 +214,7 @@ paths:
         - Учётная запись
       summary: Изменить логин
       operationId: changeUsername
-      description: Требуется текущий пароль. Занятый логин вызывает USERNAME_UNAVAILABLE.
+      description: Требуются активная сессия и CSRF-токен. Занятый логин вызывает USERNAME_UNAVAILABLE.
       parameters:
         - $ref: '#/components/parameters/CsrfHeader'
       requestBody:
@@ -317,177 +258,6 @@ paths:
                 message: Имя пользователя недоступно
         '415':
           $ref: '#/components/responses/UnsupportedMedia'
-  /users/me/email/verification/resend:
-    post:
-      tags:
-        - Учётная запись
-      summary: Запросить повторное письмо с кодом
-      operationId: resendEmailVerification
-      description: Повторная отправка возможна через 60 секунд. На подтверждённый адрес новое письмо не отправляется.
-      parameters:
-        - $ref: '#/components/parameters/CsrfHeader'
-      responses:
-        '202':
-          description: Запрос принят. Ответ не содержит тела.
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '429':
-          $ref: '#/components/responses/RateLimited'
-        '503':
-          $ref: '#/components/responses/Unavailable'
-  /users/me/email/verification:
-    post:
-      tags:
-        - Учётная запись
-      summary: Подтвердить текущую почту
-      operationId: verifyEmail
-      parameters:
-        - $ref: '#/components/parameters/CsrfHeader'
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/VerificationCode'
-      responses:
-        '204':
-          description: Операция выполнена. Ответ не содержит тела.
-        '400':
-          $ref: '#/components/responses/BadRequest'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '415':
-          $ref: '#/components/responses/UnsupportedMedia'
-        '503':
-          $ref: '#/components/responses/Unavailable'
-  /users/me/password/change/request:
-    post:
-      tags:
-        - Учётная запись
-      summary: Запросить код для смены пароля
-      operationId: requestPasswordChange
-      description: Сервер отправит код на подтверждённую почту. Для неподтверждённой почты вернёт EMAIL_NOT_VERIFIED.
-      parameters:
-        - $ref: '#/components/parameters/CsrfHeader'
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/PasswordChangeRequest'
-      responses:
-        '202':
-          description: Запрос принят. Ответ не содержит тела.
-        '400':
-          $ref: '#/components/responses/BadRequest'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '409':
-          $ref: '#/components/responses/Conflict'
-        '415':
-          $ref: '#/components/responses/UnsupportedMedia'
-        '429':
-          $ref: '#/components/responses/RateLimited'
-        '503':
-          $ref: '#/components/responses/Unavailable'
-  /users/me/password/change/confirm:
-    post:
-      tags:
-        - Учётная запись
-      summary: Изменить пароль по коду
-      operationId: confirmPasswordChange
-      description: Требуется подтверждённая почта. После смены пароля войдите заново.
-      parameters:
-        - $ref: '#/components/parameters/CsrfHeader'
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/PasswordChangeConfirmation'
-      responses:
-        '204':
-          description: Операция выполнена. Ответ не содержит тела.
-        '400':
-          $ref: '#/components/responses/BadRequest'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '409':
-          $ref: '#/components/responses/Conflict'
-        '415':
-          $ref: '#/components/responses/UnsupportedMedia'
-        '503':
-          $ref: '#/components/responses/Unavailable'
-  /users/me/email/change/request:
-    post:
-      tags:
-        - Учётная запись
-      summary: Запросить код на новый адрес
-      operationId: requestEmailChange
-      description: Если адрес уже занят, сервер вернёт EMAIL_UNAVAILABLE.
-      parameters:
-        - $ref: '#/components/parameters/CsrfHeader'
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/EmailChangeRequest'
-      responses:
-        '202':
-          description: Запрос принят. Ответ не содержит тела.
-        '400':
-          $ref: '#/components/responses/BadRequest'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '409':
-          $ref: '#/components/responses/Conflict'
-        '415':
-          $ref: '#/components/responses/UnsupportedMedia'
-        '429':
-          $ref: '#/components/responses/RateLimited'
-        '503':
-          $ref: '#/components/responses/Unavailable'
-  /users/me/email/change/confirm:
-    post:
-      tags:
-        - Учётная запись
-      summary: Подтвердить новый адрес почты
-      operationId: confirmEmailChange
-      description: Передайте тот же адрес и полученный на него код. После смены почты войдите заново.
-      parameters:
-        - $ref: '#/components/parameters/CsrfHeader'
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/EmailChangeConfirmation'
-      responses:
-        '204':
-          description: Операция выполнена. Ответ не содержит тела.
-        '400':
-          $ref: '#/components/responses/BadRequest'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '409':
-          $ref: '#/components/responses/Conflict'
-        '415':
-          $ref: '#/components/responses/UnsupportedMedia'
-        '503':
-          $ref: '#/components/responses/Unavailable'
   /profiles/me:
     patch:
       tags:
@@ -535,7 +305,7 @@ paths:
       summary: Загрузить или заменить аватар
       operationId: replaceOwnAvatar
       description: >-
-        Сервер учитывает ориентацию EXIF, обрезает изображение по центру и сохраняет PNG размером 200 × 200 пикселей.
+        Сервер обрезает изображение по центру и сохраняет PNG размером 200 × 200 пикселей в PostgreSQL.
         Ограничение для всего запроса составляет 6 МиБ.
       parameters:
         - $ref: '#/components/parameters/CsrfHeader'
@@ -576,8 +346,6 @@ paths:
           $ref: '#/components/responses/TooLarge'
         '415':
           $ref: '#/components/responses/UnsupportedMedia'
-        '503':
-          $ref: '#/components/responses/Unavailable'
     delete:
       tags:
         - Профиль
@@ -592,18 +360,15 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
-        '503':
-          $ref: '#/components/responses/Unavailable'
-  /avatars/{owner}/{key}.png:
+  /users/{owner}/avatar:
     parameters:
       - $ref: '#/components/parameters/owner'
-      - $ref: '#/components/parameters/key'
     get:
       tags:
         - Профиль
       summary: Получить аватар по публичной ссылке
       operationId: getAvatar
-      description: Используйте avatarUrl из профиля. Устаревший ключ возвращает 404.
+      description: Используйте avatarUrl из профиля. URL не меняется при замене изображения. При отсутствии аватара сервер возвращает 404.
       security: []
       responses:
         '200':
@@ -618,8 +383,6 @@ paths:
                 format: binary
         '404':
           $ref: '#/components/responses/NotFound'
-        '503':
-          $ref: '#/components/responses/Unavailable'
     head:
       tags:
         - Профиль
@@ -634,8 +397,6 @@ paths:
               $ref: '#/components/headers/NoStore'
         '404':
           description: Ресурс не найден или недоступен пользователю (NOT_FOUND).
-        '503':
-          description: Сервис или хранилище аватаров временно недоступны (SERVICE_UNAVAILABLE, MEDIA_STORAGE_UNAVAILABLE).
   /spaces:
     get:
       tags:
@@ -2133,14 +1894,6 @@ components:
       schema:
         type: string
         format: uuid
-    key:
-      name: key
-      in: path
-      required: true
-      description: Текущая версия аватара (UUID в нижнем регистре)
-      schema:
-        type: string
-        format: uuid
     CsrfHeader:
       name: X-CSRF-TOKEN
       in: header
@@ -2355,11 +2108,9 @@ components:
           enum:
             - VALIDATION_FAILED
             - MALFORMED_JSON
-            - INVALID_ACCOUNT_CODE
             - INVALID_CREDENTIALS
             - UNAUTHENTICATED
             - INVALID_CSRF_TOKEN
-            - INVALID_CURRENT_PASSWORD
             - FORBIDDEN
             - NOT_FOUND
             - INVITATION_CONFLICT
@@ -2369,14 +2120,10 @@ components:
             - LAST_OWNER
             - MEMBERSHIP_CHANGE_CONFLICT
             - TASK_ASSIGNMENT_CONFLICT
-            - EMAIL_UNAVAILABLE
-            - EMAIL_NOT_VERIFIED
             - PAYLOAD_TOO_LARGE
             - UNSUPPORTED_MEDIA_TYPE
-            - ACCOUNT_CODE_RATE_LIMITED
             - INTERNAL_ERROR
             - SERVICE_UNAVAILABLE
-            - MEDIA_STORAGE_UNAVAILABLE
         message:
           type: string
         fieldErrors:
@@ -2405,7 +2152,6 @@ components:
             - INVALID_REFERENCE
             - RESERVED
             - UNKNOWN_FIELD
-            - COMPROMISED_PASSWORD
             - INVALID_IMAGE
             - INVALID_DIMENSIONS
         message:
@@ -2447,8 +2193,7 @@ components:
           minLength: 8
           maxLength: 128
           description: >-
-            От 8 до 128 символов. Регистр и пробелы сохраняются. Пароль не должен встречаться в базе скомпрометированных
-            паролей.
+            От 8 до 128 символов. Регистр и пробелы сохраняются.
     LoginRequest:
       type: object
       required:
@@ -2524,7 +2269,6 @@ components:
       type: object
       required:
         - username
-        - password
       properties:
         username:
           type: string
@@ -2535,11 +2279,6 @@ components:
             От 3 до 30 символов. Логин начинается с латинской буквы. Точка, дефис и подчёркивание допустимы только
             между группами букв и цифр. Логины уникальны без учёта регистра. Имена admin, root, support, system
             и didgeridoo зарезервированы.
-        password:
-          type: string
-          format: password
-          writeOnly: true
-          minLength: 1
     UpdateProfileRequest:
       type: object
       required:
@@ -2562,130 +2301,6 @@ components:
           type: string
           format: binary
           description: Один файл PNG или JPEG размером до 5 МиБ. Каждая сторона от 200 до 4096 пикселей.
-    EmailRequest:
-      type: object
-      required:
-        - email
-      properties:
-        email:
-          type: string
-          minLength: 1
-          description: >-
-            Адрес из символов ASCII длиной до 254 символов после удаления крайних пробелов. Сервер проверяет уникальность
-            без учёта регистра.
-    VerificationCode:
-      type: object
-      required:
-        - code
-      properties:
-        code:
-          type: string
-          pattern: ^[0-9]{6}$
-          description: Шесть цифр из письма, включая начальные нули. Код действует 15 минут.
-          example: '012345'
-    ResetPasswordRequest:
-      type: object
-      required:
-        - email
-        - code
-        - password
-      properties:
-        email:
-          type: string
-          minLength: 1
-          description: >-
-            Адрес из символов ASCII длиной до 254 символов после удаления крайних пробелов. Сервер проверяет уникальность
-            без учёта регистра.
-        code:
-          type: string
-          pattern: ^[0-9]{6}$
-          description: Шесть цифр из письма, включая начальные нули. Код действует 15 минут.
-          example: '012345'
-        password:
-          type: string
-          format: password
-          writeOnly: true
-          minLength: 8
-          maxLength: 128
-          description: >-
-            От 8 до 128 символов. Регистр и пробелы сохраняются. Пароль не должен встречаться в базе скомпрометированных
-            паролей.
-    PasswordChangeRequest:
-      type: object
-      required:
-        - currentPassword
-      properties:
-        currentPassword:
-          type: string
-          format: password
-          writeOnly: true
-          minLength: 1
-    PasswordChangeConfirmation:
-      type: object
-      required:
-        - currentPassword
-        - password
-        - code
-      properties:
-        currentPassword:
-          type: string
-          format: password
-          writeOnly: true
-          minLength: 1
-        password:
-          type: string
-          format: password
-          writeOnly: true
-          minLength: 8
-          maxLength: 128
-          description: >-
-            От 8 до 128 символов. Регистр и пробелы сохраняются. Пароль не должен встречаться в базе скомпрометированных
-            паролей.
-        code:
-          type: string
-          pattern: ^[0-9]{6}$
-          description: Шесть цифр из письма, включая начальные нули. Код действует 15 минут.
-          example: '012345'
-    EmailChangeRequest:
-      type: object
-      required:
-        - currentPassword
-        - email
-      properties:
-        currentPassword:
-          type: string
-          format: password
-          writeOnly: true
-          minLength: 1
-        email:
-          type: string
-          minLength: 1
-          description: >-
-            Адрес из символов ASCII длиной до 254 символов после удаления крайних пробелов. Сервер проверяет уникальность
-            без учёта регистра.
-    EmailChangeConfirmation:
-      type: object
-      required:
-        - currentPassword
-        - email
-        - code
-      properties:
-        currentPassword:
-          type: string
-          format: password
-          writeOnly: true
-          minLength: 1
-        email:
-          type: string
-          minLength: 1
-          description: >-
-            Адрес из символов ASCII длиной до 254 символов после удаления крайних пробелов. Сервер проверяет уникальность
-            без учёта регистра.
-        code:
-          type: string
-          pattern: ^[0-9]{6}$
-          description: Шесть цифр из письма, включая начальные нули. Код действует 15 минут.
-          example: '012345'
     SpaceName:
       type: object
       additionalProperties: false
@@ -3446,14 +3061,14 @@ components:
   responses:
     BadRequest:
       description: >-
-        Ошибка данных (VALIDATION_FAILED), формата JSON (MALFORMED_JSON) или кода из письма (INVALID_ACCOUNT_CODE).
+        Ошибка данных (VALIDATION_FAILED) или формата JSON (MALFORMED_JSON).
       content:
         application/json:
           schema:
             $ref: '#/components/schemas/ApiError'
     Unauthorized:
       description: >-
-        Сессия отсутствует или отозвана (UNAUTHENTICATED). При неверном логине или пароле сервер возвращает INVALID_CREDENTIALS.
+        Сессия отсутствует или недействительна (UNAUTHENTICATED). При неверном логине или пароле сервер возвращает INVALID_CREDENTIALS.
       content:
         application/json:
           schema:
@@ -3463,7 +3078,7 @@ components:
             message: Требуется аутентификация
     Forbidden:
       description: >-
-        Недостаточно прав (FORBIDDEN), неверный CSRF-токен (INVALID_CSRF_TOKEN) или текущий пароль (INVALID_CURRENT_PASSWORD).
+        Недостаточно прав (FORBIDDEN), или неверный CSRF-токен (INVALID_CSRF_TOKEN).
       content:
         application/json:
           schema:
@@ -3501,15 +3116,6 @@ components:
         application/json:
           schema:
             $ref: '#/components/schemas/ApiError'
-    RateLimited:
-      description: Превышен лимит выдачи кодов (ACCOUNT_CODE_RATE_LIMITED).
-      content:
-        application/json:
-          schema:
-            $ref: '#/components/schemas/ApiError'
-          example:
-            code: ACCOUNT_CODE_RATE_LIMITED
-            message: Повторите запрос позже
     InternalError:
       description: Внутренняя ошибка сервиса (INTERNAL_ERROR).
       content:
@@ -3517,7 +3123,7 @@ components:
           schema:
             $ref: '#/components/schemas/ApiError'
     Unavailable:
-      description: Сервис или хранилище аватаров временно недоступны (SERVICE_UNAVAILABLE, MEDIA_STORAGE_UNAVAILABLE).
+      description: Сервис временно недоступен (SERVICE_UNAVAILABLE).
       content:
         application/json:
           schema:
